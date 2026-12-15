@@ -130,12 +130,26 @@
         #output { --row-h: 16px; }
         #output.size-large { --row-h: 24px; }
         .carousels { display: grid; grid-template-columns: 1fr; gap: 0 20px; }
-        .size-compact .carousels { grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); }
+        /* Side by side only when every carousel fits without sideways scrolling (set by applyDensity). */
         .carousel { min-width: 0; }
         .carousel-title { margin: 22px 0 0; font-size: 20px; }
         .carousel-title .sub { font-size: 13px; font-weight: normal; color: var(--text-muted); margin-left: 8px; }
         .carousel-note { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
         .heatmap-container { background: white; padding: 10px; border-radius: 8px; overflow-x: auto; margin-top: 8px; box-shadow: var(--panel-shadow); }
+        /* When pans are wider than the screen, a scrollbar pinned to the bottom of the window takes the
+           place of the one at the end of the list, so left and right are always in reach. */
+        .carousel.scrolls .heatmap-container { scrollbar-width: none; }
+        .carousel.scrolls .heatmap-container::-webkit-scrollbar { display: none; }
+        .float-scroll { display: none; position: sticky; bottom: 0; z-index: 3; overflow-x: auto; overflow-y: hidden;
+            background: rgba(255,255,255,0.95); border-top: 1px solid #dee2e6; border-radius: 0 0 8px 8px; box-shadow: 0 -2px 6px rgba(0,0,0,0.06); }
+        .float-scroll > div { height: 1px; }
+        /* A styled scrollbar is always drawn, even where scrollbars are overlays (macOS) that hide until used. */
+        .float-scroll::-webkit-scrollbar { height: 12px; }
+        .float-scroll::-webkit-scrollbar-track { background: #f1f3f5; border-radius: 6px; }
+        .float-scroll::-webkit-scrollbar-thumb { background: #adb5bd; border-radius: 6px; border: 2px solid #f1f3f5; }
+        .float-scroll::-webkit-scrollbar-thumb:hover { background: #868e96; }
+        @supports not selector(::-webkit-scrollbar) { .float-scroll { scrollbar-color: #adb5bd #f1f3f5; } }
+        .carousel.scrolls .float-scroll { display: block; }
         table.heatmap { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
         table.heatmap + table.heatmap { margin-top: 8px; }
         .heatmap col.pan-col { width: 40px; }
@@ -1410,19 +1424,48 @@
         }
 
         // ---- Pan size: Compact puts carousels side by side when there is room; Large gives each the full width ----
+        const MIN_BIN_PX = 22;            // narrowest bin on screen; below this, pans scroll sideways
+        const FRAME_PX = 20 + 56 + 2;     // container padding, pan/pocket label columns, borders
         function applyDensity() {
             const large = document.getElementById('sizeLarge').checked;
             const out = document.getElementById('output');
             out.classList.toggle('size-large', large);
             out.classList.toggle('size-compact', !large);
-            out.querySelectorAll('.carousel').forEach(c => {
+            const carousels = [...out.querySelectorAll('.carousel')];
+            const grid = out.querySelector('.carousels');
+            if (grid) {
+                // Compact puts carousels side by side, but only as many per row as fit without scrolling.
+                const need = Math.max(0, ...carousels.map(c => FRAME_PX + +c.dataset.cols * MIN_BIN_PX / (+c.dataset.minBin || 1)));
+                const gap = 20, width = grid.clientWidth;
+                let perRow = 1;
+                if (!large) while (perRow < carousels.length && (perRow + 1) * need + perRow * gap <= width) perRow++;
+                grid.style.gridTemplateColumns = `repeat(${perRow}, minmax(0, 1fr))`;
+            }
+            carousels.forEach(c => {
                 const cols = +c.dataset.cols;
-                const avail = c.querySelector('.heatmap-container').clientWidth - 20 - 56 - 2;   // padding, label columns, borders
-                // Fill the width, but keep the narrowest bin at least 22px wide (scrolls sideways if needed).
-                const colW = Math.max(avail / cols, 22 / (+c.dataset.minBin || 1));
+                const box = c.querySelector('.heatmap-container');
+                const avail = box.clientWidth - FRAME_PX;
+                // Fill the width, but keep the narrowest bin at least MIN_BIN_PX wide (scrolls sideways if needed).
+                const colW = Math.max(avail / cols, MIN_BIN_PX / (+c.dataset.minBin || 1));
                 c.style.setProperty('--col-w', colW + 'px');
                 c.querySelectorAll('table.heatmap').forEach(t => { t.style.width = (56 + colW * cols) + 'px'; });
+                setupFloatScroll(c);
             });
+        }
+
+        // Pinned scrollbar: shown only while the pans are wider than their box; kept in step both ways.
+        function setupFloatScroll(c) {
+            const box = c.querySelector('.heatmap-container'), bar = c.querySelector('.float-scroll');
+            if (!bar) return;
+            const scrolls = box.scrollWidth > box.clientWidth + 1;
+            c.classList.toggle('scrolls', scrolls);
+            if (!scrolls) return;
+            bar.firstElementChild.style.width = box.scrollWidth + 'px';
+            bar.scrollLeft = box.scrollLeft;
+            if (bar.dataset.ready) return;
+            bar.dataset.ready = '1';
+            bar.addEventListener('scroll', () => { if (box.scrollLeft !== bar.scrollLeft) box.scrollLeft = bar.scrollLeft; }, { passive: true });
+            box.addEventListener('scroll', () => { if (bar.scrollLeft !== box.scrollLeft) bar.scrollLeft = box.scrollLeft; }, { passive: true });
         }
 
         // ---- Keyboard: one tab stop per carousel; arrow keys move to the pocket physically next to this one ----
@@ -1886,7 +1929,8 @@
                     html += `<section class="carousel" data-cols="${geo.totalCols}" data-min-bin="${geo.minBinCols}">`
                         + `<h2 class="carousel-title">${escapeAttr(pharmacy)} — Carousel ${unit}<span class="sub">${unitPicks ? `${qty(unitPicks)} · ${M.label}` : `no ${M.label}`}</span></h2>`
                         + `<p class="carousel-note">Each pan seen from above: back at the top, front (pocket A, window side) at the bottom. Pan ${layout.shelves} is at the top and pan 1 at the bottom; they are next to each other on the loop.</p>`
-                        + `<div class="heatmap-container">${pans}</div></section>`;
+                        + `<div class="heatmap-container">${pans}</div>`
+                        + `<div class="float-scroll" aria-hidden="true"><div></div></div></section>`;
                 }
                 html += '</div>';
                 document.getElementById('output').innerHTML = html;
