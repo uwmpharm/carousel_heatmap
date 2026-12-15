@@ -527,6 +527,14 @@
             return fmt(start) === fmt(end) ? fmt(start) : `${fmt(start)} – ${fmt(end)}`;
         }
 
+        // A quantity for display: up to 1 decimal, with thousands separators; '—' when empty.
+        function qty(v) {
+            if (v === null || v === undefined || v === '') return '—';
+            const n = Number(v);
+            return isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 1 }) : String(v);
+        }
+        const NO_STATS = 'No item_w data for this item';
+
         // Fetch picks and item stats for one pharmacy (cached until "Reload data").
         async function loadPharmacyData(pharmacy) {
             if (pharmacyData[pharmacy]) return pharmacyData[pharmacy];
@@ -541,10 +549,12 @@
             statRows.forEach(r => {
                 const uom = r.uom ? ` ${r.uom}` : '';
                 stats[String(r.item).trim()] = [
+                    `Replenishment: ${r.rtype ?? '—'}`,
                     `Method: ${r.method ?? '—'}`,
-                    `Demand (30d): ${r.demand_30 ?? '—'}`,
-                    `Demand (180d): ${r.demand_180 ?? '—'}`,
-                    `Min / Max Stock: ${r.min_qty ?? '—'} / ${r.max_qty ?? '—'}${uom}`
+                    `Min / Max: ${qty(r.min_qty)} / ${qty(r.max_qty)}${uom}`,
+                    `Usage 30d: ${qty(r.demand_30)}`,
+                    `90d: ${qty(r.demand_90)}`,
+                    `180d: ${qty(r.demand_180)}`
                 ];
             });
             const period = pickRows.length ? formatPeriod(pickRows[0].period_start, pickRows[0].period_end) : '';
@@ -1351,6 +1361,7 @@
             if (info.item) line1.append(el('span', 'shrink', info.name));
             if (info.width) line2.append(el('span', null, `Width ${info.width}`));
             (info.stats || []).forEach(s => line2.append(el('span', null, s)));
+            if (info.item && !info.stats?.length) line2.append(el('span', null, NO_STATS));
             const parts = [line1, line2];
 
             const actions = el('span', 'actions');
@@ -1458,7 +1469,13 @@
             }
             if (info.coversLabel && !info.error) parts.push(d(null, /Bins/.test(info.coversLabel)
                 ? `${info.coversLabel} (dividers and bin wall removed)` : `${info.depth} pockets deep (${info.coversLabel}, divider removed)`));
-            if (info.stats?.length) { const st = d('tip-stats', ''); info.stats.forEach(line => st.append(d(null, line))); parts.push(st); }
+            if (info.stats?.length) {
+                // Two lines: replenishment settings, then usage.
+                const st = d('tip-stats', '');
+                st.append(d(null, info.stats.slice(0, 3).join(' · ')));
+                if (info.stats.length > 3) st.append(d(null, info.stats.slice(3).join(' · ')));
+                parts.push(st);
+            } else if (info.item) parts.push(d('tip-stats', NO_STATS));
             if (markedSet(current.pharmacy).has(info.loc)) parts.push(d('tip-mark', 'Bookmarked'));
             return parts;
         }
