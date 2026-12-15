@@ -123,11 +123,23 @@
         .heatmap .bin-divider { border-right: 2px solid #333 !important; }
         .heatmap .ergo-zone { border-bottom: 4px solid #fab005 !important; background-color: #fff9db !important; }
 
-        .status-open { background-color: #ffffff !important; cursor: copy; }
-        .status-assigned-idle { background-color: #e7f5ff !important; color: #1864ab !important; font-weight: bold; cursor: copy; }
+        .status-open { --bg: #fff; background-color: #ffffff !important; cursor: copy; }
+        .status-missing { --bg: #f8f9fa; background-color: #f8f9fa !important; }
+        .status-assigned-idle { --bg: #e7f5ff; background-color: #e7f5ff !important; color: #1864ab !important; font-weight: bold; cursor: copy; }
         .status-heat { cursor: copy; font-weight: bold; }
-        .status-nu { background-color: #e9ecef !important; color: transparent; }
-        .status-error { background-color: #9c36b5 !important; color: white !important; font-weight: bold; }
+        /* Layout errors: striped red, so they can't be confused with heat (red) or marks (magenta). */
+        .status-error { background: repeating-linear-gradient(45deg, #fff 0 4px, #ffc9c9 4px 8px) !important; color: var(--danger) !important; font-weight: bold; box-shadow: inset 0 0 0 2px var(--danger); cursor: copy; }
+
+        /* Merged pocket: one cell spanning the pockets whose dividers were removed (NU).
+           Dashed "ghost" lines show where each removed divider (or bin wall) used to be. */
+        .heatmap td.merged {
+            width: calc(var(--cell-w) * var(--span)); min-width: calc(var(--cell-w) * var(--span)); max-width: calc(var(--cell-w) * var(--span));
+            background-image:
+                repeating-linear-gradient(to bottom, transparent 0 3px, var(--bg, #fff) 3px 6px),
+                repeating-linear-gradient(to right, transparent 0 calc(var(--cell-w) * var(--ghost) - 1px), rgba(0,0,0,0.5) calc(var(--cell-w) * var(--ghost) - 1px) calc(var(--cell-w) * var(--ghost)));
+        }
+        .heatmap td.merged-bins { border-top: 2px solid #495057; border-bottom: 2px solid #495057; }
+        .search-match { --bg: #1864ab; }
 
         .heatmap tbody tr:hover td { box-shadow: inset 0 0 0 999px rgba(0, 123, 255, 0.12); }
         .heatmap tbody tr:hover .shelf-lbl { background-color: #e7f5ff !important; color: #1864ab; }
@@ -149,6 +161,11 @@
         .marked-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
         .marked-actions .spacer { flex: 1; }
         .marked-note { color: var(--text-muted); font-size: 12px; }
+        .swatch-merged { width: 30px !important; background: #fff linear-gradient(to right, transparent calc(50% - 0.5px), rgba(0,0,0,0.5) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+        .swatch-error { background: repeating-linear-gradient(45deg, #fff 0 3px, #ffc9c9 3px 6px); color: var(--danger); box-shadow: inset 0 0 0 2px var(--danger); font-weight: bold; font-size: 11px; line-height: 16px; text-align: center; }
+        .error-tag { color: var(--danger); }
+        .merged-tag { color: #495057; background: #f1f3f5; border-radius: 4px; padding: 0 6px; }
+        .marked-table .covers { color: var(--text-muted); font-size: 12px; margin-left: 4px; }
         .btn-danger-outline { background: #fff; color: var(--danger); border: 1px solid var(--danger); }
         .btn:disabled { opacity: 0.5; cursor: not-allowed; }
         /* Fixed height: marking a cell must not change the height of anything above the grid. */
@@ -970,7 +987,14 @@
 
         function markedRows() {
             if (!current) return [];
-            return [...markedSet(current.pharmacy)].map(loc => current.cells[loc] || { loc, item: '', name: 'Not in current location data', picks: 0 });
+            return [...markedSet(current.pharmacy)].map(markedInfo);
+        }
+        // A saved mark can point at a pocket that has since been merged away, or removed from lc_f.
+        function markedInfo(loc) {
+            return current.cells[loc] || {
+                loc, item: '', picks: 0,
+                name: current.coveredBy[loc] ? `Merged into ${current.coveredBy[loc]} (divider removed)` : 'Not in current location data'
+            };
         }
 
         function renderMarkedList() {
@@ -990,6 +1014,7 @@
                 unmark.type = 'button'; unmark.dataset.action = 'unmark';
                 unmark.setAttribute('aria-label', `Unmark ${info.loc}`);
                 const tdLoc = make('td'); tdLoc.dataset.value = info.loc; tdLoc.append(jump);
+                if (info.coversLabel) tdLoc.append(make('span', 'covers', info.coversLabel));
                 const tdItem = make('td', null, info.item || '—'); tdItem.dataset.value = info.item;
                 const tdName = make('td', 'name', info.name || (info.item ? '' : 'Open location')); tdName.dataset.value = info.name;
                 const tdPicks = make('td', 'num', (info.picks || 0).toLocaleString()); tdPicks.dataset.value = info.picks || 0;
@@ -1025,7 +1050,7 @@
         }
 
         function jumpToCell(loc) {
-            const td = document.querySelector(`#output td[data-loc="${loc}"]`);
+            const td = document.querySelector(`#output td[data-loc="${current?.coveredBy[loc] || loc}"]`);
             if (!td) return;
             const prev = td.closest('table').querySelector('td[tabindex="0"]');
             if (prev && prev !== td) { prev.tabIndex = -1; td.tabIndex = 0; }
@@ -1038,10 +1063,10 @@
 
         function markedAsRows() {
             const period = pharmacyData[current.pharmacy]?.period || '';
-            const header = ['Pharmacy', 'Location', 'Item #', 'Description', 'Picks', 'Pick period'];
+            const header = ['Pharmacy', 'Location', 'Merged pockets', 'Item #', 'Description', 'Picks', 'Pick period'];
             const body = sortMarkedRows([...document.getElementById('markedBody').rows]).map(tr => {
-                const info = current.cells[tr.dataset.loc] || { loc: tr.dataset.loc };
-                return [current.pharmacy, info.loc, info.item || '', info.name || '', String(info.picks || 0), period];
+                const info = markedInfo(tr.dataset.loc);
+                return [current.pharmacy, info.loc, info.coversLabel || '', info.item || '', info.name || '', String(info.picks || 0), period];
             });
             return [header, ...body];
         }
@@ -1129,9 +1154,13 @@
             if (info.item) {
                 line1.append(el('span', null, `Item # ${info.item}`),
                              el('b', null, `${info.picks.toLocaleString()} pick${info.picks === 1 ? '' : 's'}`));
-            } else {
-                line1.append(el('span', 'muted', info.status === 'NU' ? 'Expanded (NU)' : 'Open location'));
+            } else if (!info.error) {
+                line1.append(el('span', 'muted', info.missing ? 'Not in lc_f (no such location)' : 'Open location'));
             }
+            if (info.error) line1.append(el('b', 'error-tag', info.error));
+            else if (info.coversLabel) line1.append(el('span', 'merged-tag', info.covers.length > 1 && /Bins/.test(info.coversLabel)
+                ? `${info.coversLabel} (dividers and bin wall removed)`
+                : `${info.depth} pockets deep (${info.coversLabel}, divider removed)`));
             if (isMarked) line1.append(el('span', 'marked-tag', 'Marked for removal'));
             if (info.item) line1.append(el('span', 'shrink', info.name));
             if (info.width) line2.append(el('span', null, `Width ${info.width}`));
@@ -1191,9 +1220,11 @@
         }
 
         // ---- Keyboard: one tab stop per carousel, arrow keys move between cells ----
-        function cellAt(table, r, c) {
+        // Cells can span columns (merged pockets), so find cells by grid column, not cellIndex.
+        function cellAt(table, r, col) {
             const row = table.tBodies[0].rows[r];
-            return row ? row.cells[c] : null;
+            if (!row) return null;
+            return [...row.cells].find(td => td.dataset.col && +td.dataset.col <= col && col < +td.dataset.col + +td.dataset.span) || null;
         }
         function moveFocus(from, to) {
             if (!to || to.classList.contains('shelf-lbl')) return;
@@ -1203,16 +1234,16 @@
             const td = e.target.closest('td[data-loc]');
             if (!td) return;
             const table = td.closest('table');
-            const r = td.parentElement.sectionRowIndex, c = td.cellIndex;
-            const rows = table.tBodies[0].rows.length, cols = td.parentElement.cells.length;
+            const r = td.parentElement.sectionRowIndex, c = +td.dataset.col;
+            const rows = table.tBodies[0].rows.length, cols = +table.dataset.cols;
             let target = null;
             switch (e.key) {
-                case 'ArrowLeft': target = cellAt(table, r, Math.max(1, c - 1)); break;
-                case 'ArrowRight': target = cellAt(table, r, Math.min(cols - 1, c + 1)); break;
+                case 'ArrowLeft': target = td.previousElementSibling; break;
+                case 'ArrowRight': target = td.nextElementSibling; break;
                 case 'ArrowUp': target = cellAt(table, Math.max(0, r - 1), c); break;
                 case 'ArrowDown': target = cellAt(table, Math.min(rows - 1, r + 1), c); break;
                 case 'Home': target = cellAt(table, r, 1); break;
-                case 'End': target = cellAt(table, r, cols - 1); break;
+                case 'End': target = cellAt(table, r, cols); break;
                 case 'Enter': case ' ': e.preventDefault(); activateCell(td); return;
                 default: return;
             }
@@ -1239,14 +1270,19 @@
                 if (!cell || !cell.closest('table.heatmap')) return;
                 const table = cell.closest('table');
                 const row = cell.parentElement;
-                let absCol = cell.cellIndex;
-                if (row.parentElement.tagName === 'THEAD' && row.rowIndex === 1) absCol += 1;
-                if (absCol === 0) return;
+                // Grid columns this cell covers (1-based; a merged pocket covers several).
+                let from, to;
+                if (cell.dataset.col) { from = +cell.dataset.col; to = from + +cell.dataset.span - 1; }
+                else if (row.parentElement.tagName === 'THEAD' && row.rowIndex === 1) from = to = cell.cellIndex + 1;
+                else return;
                 const slotCount = parseInt(table.dataset.slots, 10) || 5;
-                const binIdx = Math.ceil(absCol / slotCount);
-                if (table.rows[0].cells[binIdx]) table.rows[0].cells[binIdx].classList.add('col-highlight');
-                if (table.rows[1].cells[absCol - 1]) table.rows[1].cells[absCol - 1].classList.add('col-highlight');
-                for (const r of table.tBodies[0].rows) if (r.cells[absCol]) r.cells[absCol].classList.add('col-highlight');
+                for (let b = Math.ceil(from / slotCount); b <= Math.ceil(to / slotCount); b++) table.rows[0].cells[b]?.classList.add('col-highlight');
+                for (let c = from; c <= to; c++) table.rows[1].cells[c - 1]?.classList.add('col-highlight');
+                for (const r of table.tBodies[0].rows) for (const td of r.cells) {
+                    if (!td.dataset.col) continue;
+                    const a = +td.dataset.col, z = a + +td.dataset.span - 1;
+                    if (a <= to && z >= from) td.classList.add('col-highlight');
+                }
             });
             out.addEventListener('mouseout', () => {
                 out.querySelectorAll('.col-highlight').forEach(el => el.classList.remove('col-highlight'));
@@ -1313,13 +1349,58 @@
                 item(sw('', 'background:#fff'), 'Open (no item)'),
                 item(sw('swatch-zone'), `Comfort zone (bins ${ERGO_FIRST_BIN}–${ERGO_LAST_BIN})`)
             ];
-            if (counts.nu) items.push(item(sw('', 'background:#e9ecef'), 'Expanded (NU)'));
-            if (counts.err) items.push(item(sw('', 'background:#9c36b5'), 'Error: item in NU location'));
+            if (counts.missing) items.push(item(sw('', 'background:#f8f9fa'), `Not in lc_f (${counts.missing})`));
+            if (counts.merged) items.push(item(sw('swatch-merged'), `Merged pocket, divider removed (${counts.merged})`));
+            if (counts.err) items.push(item(sw('swatch-error', '', '!'), `Layout error (${counts.err})`));
             const markItem = item(sw('swatch-mark'), 'Marked for removal: ');
             const n = document.createElement('b'); n.id = 'markedCount'; markItem.append(n);
             items.push(markItem);
             legend.replaceChildren(...items);
             updateMarkedCount();
+        }
+
+        // ---- Pocket layout: NU means the divider in front of that pocket was removed ----
+        // Pockets run front (A) to back (last slot). An NU pocket merges into the pocket in front of it.
+        // A NU at A merges the whole bin into the bin to its left, but only if that bin is one full-depth
+        // pocket (its B.. are NU or absent); otherwise A being NU is an error.
+        // Returns one segment per rendered cell: { loc, col, span, startBin, endBin, endsBin, covers, coversLabel, depth, error }.
+        function buildShelfSegments(unit, shelf, layout, masterInfo) {
+            const slots = layout.slots, n = slots.length;
+            const locOf = (b, s) => `MC${unit}.${String(shelf).padStart(2, '0')}.${String(b).padStart(2, '0')}${s}`;
+            const isNU = m => !!m && m.statusVal === 'NU';
+            const segs = [];
+            let prev = null;
+            const extend = (seg, b, loc) => { seg.span++; seg.endBin = b; seg.covers.push(loc); };
+            for (let b = 1; b <= layout.bins; b++) {
+                const nextBinMerges = b < layout.bins && isNU(masterInfo[locOf(b + 1, slots[0])]) && !masterInfo[locOf(b + 1, slots[0])].isActualItem;
+                for (let i = 0; i < n; i++) {
+                    const loc = locOf(b, slots[i]), m = masterInfo[loc];
+                    const col = (b - 1) * n + i + 1;
+                    const start = (error = '') => (prev = { loc, col, span: 1, startBin: b, endBin: b, startIdx: i, covers: [loc], error }, segs.push(prev), prev);
+                    if (isNU(m) && m.isActualItem) { start('Item assigned to an NU pocket'); continue; }
+                    if (isNU(m)) {
+                        if (i > 0 && prev) { extend(prev, b, loc); continue; }
+                        // i === 0: whole-bin merge with the bin to the left?
+                        if (prev && !prev.error && prev.startIdx === 0 && masterInfo[prev.loc]) { prev.crossBin = true; extend(prev, b, loc); continue; }
+                        start(`Pocket ${slots[0]} is NU but there is no full-depth pocket in front of it`);
+                        continue;
+                    }
+                    // Absent rows inside a whole-bin merge (B.. "don't exist") belong to the merged pocket.
+                    if (!m && i > 0 && prev && prev.startIdx === 0 && (prev.crossBin || nextBinMerges)) { extend(prev, b, loc); continue; }
+                    start();
+                }
+            }
+            for (const seg of segs) {
+                seg.endsBin = (seg.col + seg.span - 1) % n === 0;
+                seg.depth = seg.span;
+                if (seg.span > 1) {
+                    const first = seg.covers[0], last = seg.covers[seg.covers.length - 1];
+                    seg.coversLabel = seg.endBin > seg.startBin
+                        ? `Bins ${seg.startBin}–${seg.endBin} merged`
+                        : `${first.slice(-1)}–${last.slice(-1)}`;
+                }
+            }
+            return segs;
         }
 
         function processData() {
@@ -1382,9 +1463,9 @@
                     });
                 });
 
-                current = { pharmacy, cells: {}, maxP };
+                current = { pharmacy, cells: {}, coveredBy: {}, maxP };
                 const marks = markedSet(pharmacy);
-                const counts = { nu: 0, err: 0 };
+                const counts = { merged: 0, err: 0, missing: 0 };
                 const unitTotals = {};
                 let html = '';
                 for (const unit of layout.units) {
@@ -1392,40 +1473,46 @@
                     let body = '';
                     for (let shelf = layout.shelves; shelf >= 1; shelf--) {
                         body += `<tr><th scope="row" class="shelf-lbl">${shelf}</th>`;
-                        for (let b = 1; b <= layout.bins; b++) {
-                            for (const s of layout.slots) {
-                                const loc = `MC${unit}.${String(shelf).padStart(2, '0')}.${String(b).padStart(2, '0')}${s}`;
-                                const picks = locPicks[loc] || 0;
-                                const master = masterInfo[loc];
-                                const assigned = !!(master && master.isActualItem);
-                                const stats = assigned ? itemStats[master.id] : null;
-                                let cls = '', style = '', content = '';
+                        for (const seg of buildShelfSegments(unit, shelf, layout, masterInfo)) {
+                            const loc = seg.loc, master = masterInfo[loc];
+                            const picks = locPicks[loc] || 0;
+                            const assigned = !!(master && master.isActualItem);
+                            const stats = assigned ? itemStats[master.id] : null;
+                            let cls = '', style = '', content = '';
 
-                                if (master && master.statusVal === 'NU') {
-                                    if (assigned) { cls = 'status-error'; content = 'ERR'; counts.err++; }
-                                    else { cls = 'status-nu'; counts.nu++; }
-                                } else if (!assigned) {
-                                    cls = 'status-open';
-                                } else if (picks > 0) {
-                                    const c = heatColor(picks / maxP);
-                                    cls = 'status-heat'; style = `background-color:${c.bg};color:${c.fg}`; content = picks;
-                                    unitPicks += picks;
-                                    if (b >= ERGO_FIRST_BIN && b <= ERGO_LAST_BIN) zonePicks += picks;
-                                } else {
-                                    cls = 'status-assigned-idle'; content = '0';
-                                }
-                                if (marks.has(loc)) cls += ' clicked-highlight';
-                                if (s === lastSlot && b < layout.bins) cls += ' bin-divider';
-
-                                current.cells[loc] = {
-                                    loc, picks, status: master?.statusVal || '',
-                                    item: assigned ? master.id : '', name: assigned ? master.name : '',
-                                    width: master?.widthVal || '', stats
-                                };
-                                const search = assigned ? ` data-search="${escapeAttr(`${master.id} ${master.name}`.toLowerCase())}"` : '';
-                                const tab = firstFocusable ? 0 : -1; firstFocusable = false;
-                                body += `<td class="${cls}"${style ? ` style="${style}"` : ''} data-loc="${loc}"${search} tabindex="${tab}">${content}</td>`;
+                            if (seg.error) {
+                                cls = 'status-error'; content = '!'; counts.err++;
+                            } else if (!master) {
+                                cls = 'status-missing'; counts.missing++;
+                            } else if (!assigned) {
+                                cls = 'status-open';
+                            } else if (picks > 0) {
+                                const c = heatColor(picks / maxP);
+                                cls = 'status-heat'; style = `background-color:${c.bg};color:${c.fg};--bg:${c.bg};`; content = picks;
+                                unitPicks += picks;
+                                if (seg.endBin >= ERGO_FIRST_BIN && seg.startBin <= ERGO_LAST_BIN) zonePicks += picks;
+                            } else {
+                                cls = 'status-assigned-idle'; content = '0';
                             }
+                            if (seg.span > 1) {
+                                cls += seg.endBin > seg.startBin ? ' merged merged-bins' : ' merged';
+                                style += `--span:${seg.span};--ghost:${seg.endBin > seg.startBin ? layout.slots.length : 1};`;
+                                if (!seg.error) counts.merged++;
+                            }
+                            if (marks.has(loc)) cls += ' clicked-highlight';
+                            if (seg.endsBin && seg.endBin < layout.bins) cls += ' bin-divider';
+
+                            current.cells[loc] = {
+                                loc, picks, status: master?.statusVal || '', error: seg.error || '',
+                                item: assigned ? master.id : '', name: assigned ? master.name : '',
+                                width: master?.widthVal || '', stats, missing: !master,
+                                covers: seg.covers, coversLabel: seg.coversLabel, depth: seg.depth
+                            };
+                            for (const c of seg.covers.slice(1)) current.coveredBy[c] = loc;
+                            const search = assigned ? ` data-search="${escapeAttr(`${master.id} ${master.name}`.toLowerCase())}"` : '';
+                            const tab = firstFocusable ? 0 : -1; firstFocusable = false;
+                            const span = seg.span > 1 ? ` colspan="${seg.span}"` : '';
+                            body += `<td class="${cls.trim()}"${style ? ` style="${style}"` : ''}${span} data-col="${seg.col}" data-span="${seg.span}" data-loc="${loc}"${search} tabindex="${tab}">${content}</td>`;
                         }
                         body += '</tr>';
                     }
