@@ -1371,26 +1371,29 @@
             const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
             const btn = (text, fn, cls = 'btn btn-secondary btn-small') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
 
-            // Line 1: what is in the slot. Line 2: replenishment stats.
+            // Same order as the hover card. Line 1: location, drug name, item #, selected demand, tags.
+            // Line 2: all demand windows, replenishment settings, width.
             const line1 = el('div', 'line'), line2 = el('div', 'line muted');
             line1.append(el('span', 'loc', info.loc));
-            const where = LOC_PATTERN.exec(info.loc);
-            if (where) line1.append(el('span', 'muted', `Pan ${+where[2]} · Bin ${+where[3]} · Pocket ${where[4]}${where[4] === 'A' ? ' (front)' : ''}`));
+            if (info.error) line1.append(el('b', 'error-tag', info.error));
+            const r = info.raw;
             if (info.item) {
-                line1.append(el('span', null, `Item # ${info.item}`),
-                             el('b', null, info.stats ? `${qty(info.picks)} · ${metricInfo().label}` : 'no item_w data'));
+                if (info.name) line1.append(el('b', 'shrink', info.name));
+                line1.append(el('span', 'muted', `Item # ${info.item}`));
+                line1.append(el('b', null, r ? `${qty(r[metricInfo().key])} · ${metricInfo().label}` : 'no item_w data'));
             } else if (!info.error) {
                 line1.append(el('span', 'muted', info.missing ? 'Not in lc_f (no such location)' : 'Open location'));
             }
-            if (info.error) line1.append(el('b', 'error-tag', info.error));
-            else if (info.coversLabel) line1.append(el('span', 'merged-tag', info.covers.length > 1 && /Bins/.test(info.coversLabel)
+            if (!info.error && info.coversLabel) line1.append(el('span', 'merged-tag', info.covers.length > 1 && /Bins/.test(info.coversLabel)
                 ? `${info.coversLabel} (dividers and bin wall removed)`
                 : `${info.depth} pockets deep (${info.coversLabel}, divider removed)`));
             if (isMarked) line1.append(el('span', 'marked-tag', 'Bookmarked'));
-            if (info.item) line1.append(el('span', 'shrink', info.name));
+            if (r) {
+                line2.append(el('span', null, Object.values(METRICS).map(m => `${m.short} ${qty(r[m.key])}`).join(' · ')),
+                             el('span', null, `${r.rtype ?? '—'} · ${r.method ?? '—'}`),
+                             el('span', null, `Min / Max: ${qty(r.min_qty)} / ${qty(r.max_qty)}${r.uom ? ` ${r.uom}` : ''}`));
+            }
             if (info.width) line2.append(el('span', null, `Width ${info.width}`));
-            (info.stats || []).forEach(s => line2.append(el('span', null, s)));
-            if (info.item && !info.stats?.length) line2.append(el('span', null, NO_STATS));
             const parts = [line1, line2];
 
             const actions = el('span', 'actions');
