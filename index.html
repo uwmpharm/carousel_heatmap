@@ -47,7 +47,7 @@
         .paste-panel { padding: 0; }
         .paste-panel summary { padding: 12px 20px; cursor: pointer; font-size: 13px; font-weight: bold; color: var(--text-muted); }
         .paste-panel[open] summary { border-bottom: 1px solid #eee; }
-        .export-body { padding: 12px 20px 14px; display: grid; gap: 10px; }
+        .export-body { display: grid; gap: 10px; }
         .export-body .hint { margin: 0; }
         .export-row { display: grid; grid-template-columns: 170px 1fr; gap: 10px; align-items: start; }
         .export-name { font-weight: bold; font-size: 13px; padding-top: 4px; }
@@ -63,9 +63,50 @@
         textarea { width: 100%; height: 90px; margin-top: 6px; font-family: monospace; font-size: 12px; border: 1px solid #ccc; border-radius: 4px; padding: 8px; box-sizing: border-box; resize: vertical; }
 
         /* ---- Summary, legend, view ---- */
-        .summary { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; }
-        #status-msg { font-size: 16px; font-weight: bold; color: var(--text); }
-        #status-msg .sub { display: block; font-size: 13px; font-weight: normal; color: var(--text-muted); margin-top: 2px; }
+        /* ---- Header: title, pharmacy, status chip, Data and help ---- */
+        .app-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+        .app-head h1 { margin: 0; font-size: 20px; }
+        .spacer { flex: 1; }
+        .head-field { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
+        .head-field select { padding: 6px 8px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #fff; color: var(--text); max-width: 70vw; }
+        .status-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #fff; color: var(--text-muted); font-size: 13px; box-shadow: inset 0 0 0 1px #dee2e6; }
+        .status-chip.ok { background: #ebfbee; color: var(--ok); box-shadow: none; }
+        .status-chip.info { background: #e7f5ff; color: #1864ab; box-shadow: none; }
+        .status-chip.warn { background: #fff4e6; color: var(--warn); box-shadow: none; }
+        .status-chip:is(.ok, .info, .warn)::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+        .head-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid #ced4da; border-radius: 6px; background: #fff; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+        .head-btn:hover { background: #f8f9fa; }
+        .head-btn-sub { font-weight: normal; color: var(--text-muted); }
+        .head-btn.round { width: 36px; padding: 0; justify-content: center; border-radius: 50%; }
+        .legend:not(:empty) { margin-top: 8px; }
+
+        /* ---- Popover panels: Data (anchored under its button), help, and the Bookmarked drawer ---- */
+        .side-panel, .help-panel { border: 1px solid #ced4da; border-radius: 8px; padding: 0; background: #fff; color: var(--text); box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        .side-panel.anchored { width: min(620px, calc(100vw - 24px)); max-height: min(80vh, 720px); overflow: auto; overscroll-behavior: contain; }
+        .help-panel { width: min(420px, calc(100vw - 24px)); padding: 14px 18px; font-size: 13px; line-height: 1.5; }
+        .help-panel h2 { margin: 0 0 6px; font-size: 16px; }
+        .help-panel ul { margin: 0; padding-left: 18px; }
+        .help-panel li + li { margin-top: 4px; }
+        /* Without anchor positioning the popover keeps the browser's centered placement. */
+        @supports (position-area: block-end) {
+            .anchored { inset: auto; margin: 6px 0; position-area: block-end span-inline-start; position-try-fallbacks: flip-inline, flip-block; }
+        }
+        .side-panel::backdrop, .help-panel::backdrop { background: transparent; }
+        .sp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 18px; border-bottom: 1px solid #eee; position: sticky; top: 0; background: #fff; z-index: 1; }
+        .sp-head h2 { margin: 0; font-size: 16px; }
+        .close-btn { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; font-size: 22px; line-height: 1; color: var(--text-muted); cursor: pointer; }
+        .close-btn:hover { background: #f1f3f5; color: var(--text); }
+        .dp-section { padding: 12px 18px 14px; }
+        .dp-section + .dp-section { border-top: 1px solid #eee; }
+        .dp-section h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); }
+        .dp-reload { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+        .dp-reload .hint { margin: 0; }
+        /* Bookmarked: a drawer on the right; the heatmap stays usable beside it. */
+        .side-panel.drawer { inset: 0 0 0 auto; margin: 0; width: min(560px, 100vw); height: 100dvh; max-height: none; border-radius: 0; border-width: 0 0 0 1px; }
+        .side-panel.drawer[open], .side-panel.drawer:popover-open { display: flex; flex-direction: column; }
+        .drawer .marked-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+        .drawer .marked-scroll { flex: 1; height: auto; }
+        body.file-drag::after { content: 'Drop the item_w file to upload it'; position: fixed; inset: 8px; z-index: 1000; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 12px; background: rgba(231,245,255,0.9); color: #1864ab; font-size: 20px; font-weight: bold; pointer-events: none; }
         .view-toggle { display: flex; gap: 0; border: 1px solid #ccc; border-radius: 6px; overflow: hidden; font-size: 13px; }
         .view-toggle legend { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
         .view-toggle { padding: 0; margin: 0; }
@@ -74,12 +115,12 @@
         .view-toggle input:checked + label { background: var(--accent); color: white; }
         .view-toggle input:focus-visible + label { outline: 3px solid var(--accent); outline-offset: -3px; }
 
-        .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; align-items: center; margin-top: 10px; }
+        .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; align-items: center; color: var(--text-muted); }
         .legend:empty { display: none; }
         .legend-item { display: flex; align-items: center; gap: 6px; }
-        .swatch { width: 16px; height: 16px; border: 1px solid #ccc; border-radius: 2px; box-sizing: border-box; font-size: 9px; display: flex; align-items: center; justify-content: center; }
+        .swatch { width: 14px; height: 14px; border: 1px solid #ccc; border-radius: 2px; box-sizing: border-box; font-size: 9px; display: flex; align-items: center; justify-content: center; }
         .heat-scale { display: flex; align-items: center; gap: 6px; }
-        .heat-bar { width: 120px; height: 14px; border-radius: 2px; border: 1px solid #ccc; }
+        .heat-bar { width: 120px; height: 10px; border-radius: 2px; border: 1px solid #ccc; }
         .swatch-zone { background: #fff9db; border-bottom: 4px solid #fab005; }
         .swatch-mark { outline: 3px solid var(--mark); outline-offset: -3px; }
 
@@ -103,12 +144,19 @@
         .lb-delta { font-size: 12px; color: var(--text-muted); margin-top: 3px; text-align: center; }
 
         /* ---- Sticky search + cell details bar ---- */
-        .toolbar { position: sticky; top: 0; z-index: 300; padding: 10px 20px; }
-        .search-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-        #searchInput { flex: 1; min-width: 180px; padding: 9px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
-        #searchResultLoc { font-weight: bold; color: var(--accent); font-size: 13px; min-width: 80px; }
+        .toolbar { position: sticky; top: 0; z-index: 300; padding: 8px 16px; margin-top: 8px; }
+        .tool-row { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
+        .search-group { display: flex; flex: 1 1 300px; max-width: 460px; }
+        #searchInput { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid #ccc; border-right: 0; border-radius: 4px 0 0 4px; font-size: 14px; }
+        .icon-btn { width: 36px; display: grid; place-items: center; border: 1px solid #ccc; border-right: 0; background: #f8f9fa; color: var(--text); cursor: pointer; }
+        .icon-btn.primary { border-color: var(--accent); background: var(--accent); color: #fff; border-radius: 0 4px 4px 0; }
+        .icon-btn:hover { filter: brightness(0.95); }
+        #searchResultLoc { font-weight: bold; color: var(--accent); font-size: 13px; }
+        #searchResultLoc:empty { display: none; }
+        .bm-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid #e6c2e6; border-radius: 4px; background: #fdf3fd; color: #8a008a; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+        .bm-btn:hover { background: #fbe6fb; }
         /* Fixed height: if this bar changed height, the grid below would jump under the pointer mid-click. */
-        .cell-details { display: grid; grid-template-columns: 1fr auto; grid-template-rows: 22px 22px; column-gap: 14px; row-gap: 4px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid #eee; font-size: 13px; height: 48px; }
+        .cell-details { display: grid; grid-template-columns: 1fr auto; grid-template-rows: 22px 22px; column-gap: 14px; row-gap: 2px; align-items: center; margin-top: 8px; padding-top: 6px; border-top: 1px solid #eee; font-size: 13px; height: 46px; }
         .cell-details .line { grid-column: 1; display: flex; gap: 14px; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
         .cell-details .line > * { flex-shrink: 0; }
         .cell-details .line > .shrink { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
@@ -145,7 +193,7 @@
         .carousels { display: grid; grid-template-columns: 1fr; gap: 0 20px; }
         /* Side by side only when every carousel fits without sideways scrolling (set by applyDensity). */
         .carousel { min-width: 0; }
-        .carousel-title { margin: 22px 0 0; font-size: 20px; }
+        .carousel-title { margin: 14px 0 0; font-size: 17px; }
         .carousel-title .sub { font-size: 13px; font-weight: normal; color: var(--text-muted); margin-left: 8px; }
         .carousel-note { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
         .heatmap-container { background: white; padding: 10px; border-radius: 8px; overflow-x: auto; margin-top: 8px; box-shadow: var(--panel-shadow); }
@@ -215,15 +263,12 @@
         .search-current { box-shadow: 0 0 0 3px #fab005, 0 0 14px #1864ab !important; z-index: 135; }
 
         /* ---- Bookmarks list ---- */
-        .marked-panel { padding: 0; }
-        .marked-panel summary { padding: 12px 20px; cursor: pointer; font-size: 14px; font-weight: bold; }
-        .marked-panel[open] summary { border-bottom: 1px solid #eee; }
         .count-badge { display: inline-block; min-width: 20px; padding: 1px 7px; margin-left: 6px; border-radius: 10px; background: #fde7fd; color: #8a008a; font-size: 12px; text-align: center; }
-        .marked-body { padding: 12px 20px 16px; }
+        .marked-body { padding: 12px 18px 16px; }
         .marked-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
         .marked-actions .spacer { flex: 1; }
         .marked-note { color: var(--text-muted); font-size: 12px; }
-        .swatch-merged { height: 24px !important; background: #fff linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(0,0,0,0.5) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+        .swatch-merged { height: 18px !important; background: #fff linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(0,0,0,0.5) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
         .swatch-error { background: repeating-linear-gradient(45deg, #fff 0 3px, #ffc9c9 3px 6px); color: var(--danger); box-shadow: inset 0 0 0 2px var(--danger); font-weight: bold; font-size: 11px; line-height: 16px; text-align: center; }
         .error-tag { color: var(--danger); }
         .merged-tag { color: #495057; background: #f1f3f5; border-radius: 4px; padding: 0 6px; }
@@ -232,7 +277,7 @@
         .btn:disabled { opacity: 0.5; cursor: not-allowed; }
         /* Fixed height: marking a cell must not change the height of anything above the grid. */
         .marked-scroll { height: 220px; overflow: auto; border: 1px solid #eee; border-radius: 6px; overscroll-behavior: contain; }
-        .marked-table { width: 100%; min-inline-size: 560px; border-collapse: collapse; font-size: 13px; }
+        .marked-table { width: 100%; min-inline-size: 480px; border-collapse: collapse; font-size: 13px; }
         .marked-table caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
         .marked-table th, .marked-table td { padding: 6px 10px; text-align: left; border-bottom: 1px solid #f1f3f5; white-space: nowrap; }
         .marked-table td.name { white-space: normal; }
@@ -282,9 +327,9 @@
         #uploadDialog select:user-invalid { border-color: #c92a2a; background: #fff5f5; }
         #uploadDialog select:user-invalid + .error-msg { display: block; }
         #uploadDialog .signed-in { font-size: 13px; }
-        .metric-pick { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; }
-        .metric-pick label { font-weight: bold; }
-        .metric-pick select { padding: 5px 8px; font-size: 13px; border: 1px solid #ccc; border-radius: 4px; }
+        .metric-pick { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+        .metric-pick label { color: var(--text-muted); }
+        .metric-pick select { padding: 6px 8px; font-size: 13px; border: 1px solid #ccc; border-radius: 4px; }
         .status-nodata { background: #f1f3f5; color: #868e96; }
         #uploadDialog .file-warning { background: #fff9db; border-radius: 6px; padding: 10px 12px; font-size: 13px; margin: -8px 0 16px; overflow-wrap: anywhere; }
         #uploadError { color: #c92a2a; font-size: 13px; min-height: 1em; margin: 0 0 12px; }
@@ -300,6 +345,28 @@
         }
         #toast.show { visibility: visible; }
 
+        /* ---- Phones: the toolbar scrolls away and the selected pocket's details sit at the bottom ---- */
+        @media (max-width: 600px) {
+            .toolbar { position: static; }
+            .tool-row > .spacer { display: none; }
+            .search-group { flex-basis: 100%; max-width: none; }
+            .metric-pick { order: 1; }
+            .bm-btn { order: 2; margin-left: auto; min-height: 44px; }
+            .view-toggle { order: 3; }
+            .view-toggle label { padding: 10px 12px; }
+            .icon-btn { width: 44px; }
+            #searchInput, .metric-pick select, .head-field select { min-height: 44px; }
+            .head-btn { min-height: 44px; }
+            .head-btn.round { width: 44px; }
+            .cell-details { position: fixed; inset: auto 0 0 0; z-index: 300; margin: 0; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+                background: #fff; border-top: 1px solid #dee2e6; box-shadow: 0 -2px 8px rgba(0,0,0,0.08); }
+            .cell-details .line { white-space: nowrap; flex-wrap: nowrap; }
+            body { padding-bottom: calc(var(--details-h, 0px) + 12px); }
+            .float-scroll { bottom: var(--details-h, 0px); }
+            .heatmap td { scroll-margin-bottom: calc(var(--details-h, 0px) + 20px); }
+            #toast { bottom: calc(var(--details-h, 0px) + 12px); }
+        }
+
         /* ---- Narrow screens ---- */
         @media (max-width: 900px) {
             body { padding: 12px; }
@@ -308,6 +375,7 @@
             .load-balancer { flex-wrap: wrap; }
             .lb-bar-wrap { order: 5; flex-basis: 100%; }
             .lb-divider { display: none; }
+            .head-btn-sub { display: none; }
             .cell-details { height: auto; grid-template-rows: auto; grid-template-columns: 1fr; }
             .cell-details .line { white-space: normal; flex-wrap: wrap; }
             .cell-details .actions { grid-column: 1; grid-row: auto; }
@@ -315,68 +383,20 @@
     </style>
 </head>
 <body>
-    <h1>Carousel Optimization Tool</h1>
-
-    <section class="panel controls" aria-label="Data">
-        <div>
-            <label for="pharmacySelect" class="ctrl-title">Pharmacy</label>
+    <header class="app-head">
+        <h1>Carousel Optimization Tool</h1>
+        <label class="head-field"><span>Pharmacy</span>
             <select id="pharmacySelect" disabled>
                 <option value="">Loading pharmacies…</option>
             </select>
-            <small id="lcInfo" class="hint" role="status" aria-live="polite">Loading carousel locations…</small>
-        </div>
-        <div>
-            <span class="ctrl-title">Data in use</span>
-            <div class="src-line"><span class="src-name">Locations (lc_f):</span> <span id="locInfo" class="src-info">Waiting for pharmacy…</span></div>
-            <div class="src-line"><span class="src-name">Demand (item_w):</span> <span id="statsInfo" class="src-info">Waiting for pharmacy…</span></div>
-            <button type="button" class="btn btn-secondary btn-small" id="refreshLc" onclick="loadLocations(true)">↻ Reload data</button>
-        </div>
-        <div>
-            <span class="ctrl-title">Upload new data</span>
-            <div class="drop-zone" id="dropZone">
-                Drop an <b>item_w</b> export here, or
-                <button type="button" class="link-btn" id="chooseFileBtn">choose a file</button>
-                <input type="file" id="fileInput" class="visually-hidden" accept=".xls,.xlsx,.csv" tabindex="-1" aria-hidden="true">
-            </div>
-            <small class="hint">Admins only. You'll choose the pharmacy and whether to append or replace.</small>
-        </div>
-    </section>
+        </label>
+        <div id="status-msg" class="status-chip" role="status" aria-live="polite">Loading…</div>
+        <span class="spacer"></span>
+        <button type="button" class="head-btn" id="dataBtn" popovertarget="dataPanel"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Data<span class="head-btn-sub">: upload, export, reload</span></span></button>
+        <button type="button" class="head-btn round" popovertarget="helpPanel" aria-label="How to use">?</button>
+    </header>
 
-
-    <details class="panel paste-panel" id="exportPanel">
-        <summary>Export queries for the inventory software</summary>
-        <div class="export-body">
-            <p class="hint">Click a batch to copy its query, paste it into the inventory software's search, export, then upload the file here. Each batch stays under the 1,000-record export limit. Batches you've copied get a ✓.</p>
-            <div class="export-row"><span class="export-name">lc_f <small>locations</small></span><div class="export-btns" id="exportLc"></div></div>
-            <div class="export-row"><span class="export-name">item_w <small>all carousel items</small></span><div class="export-btns" id="exportItems"></div></div>
-            <div class="export-row"><span class="export-name">item_w <small>only items missing data</small></span><div class="export-btns" id="exportMissing"></div></div>
-        </div>
-    </details>
-
-    <section class="panel" aria-label="Summary">
-        <div class="summary">
-            <div id="status-msg" role="status" aria-live="polite">Loading…</div>
-            <div class="metric-pick">
-                <label for="metricSelect">Heat by</label>
-                <select id="metricSelect">
-                    <option value="d30">Demand, last 30 days</option>
-                    <option value="d60">Demand, last 60 days</option>
-                    <option value="d90">Demand, last 90 days</option>
-                    <option value="d180">Demand, last 180 days</option>
-                </select>
-            </div>
-            <fieldset class="view-toggle" id="viewToggle">
-                <legend>View</legend>
-                <input type="radio" name="density" id="sizeCompact" value="compact" checked>
-                <label for="sizeCompact">Compact</label>
-                <input type="radio" name="density" id="sizeLarge" value="large">
-                <label for="sizeLarge">Large</label>
-                <input type="radio" name="density" id="sizeSide" value="side">
-                <label for="sizeSide">Side by side</label>
-            </fieldset>
-        </div>
-        <div class="legend" id="legend"></div>
-    </section>
+    <div class="legend" id="legend"></div>
 
     <section class="panel load-balancer" id="loadBalancer" aria-label="Load balance" style="display:none;">
         <div class="lb-label">⚖ Load balance</div>
@@ -402,8 +422,93 @@
         </div>
     </section>
 
-    <details class="panel marked-panel" id="markedPanel">
-        <summary>Bookmarked<span class="count-badge" id="markedSummaryCount">0</span></summary>
+
+    <section class="panel toolbar" aria-label="Search, heat and view">
+        <div class="tool-row">
+            <div class="search-group">
+                <label for="searchInput" class="visually-hidden">Search item # or drug name</label>
+                <input type="search" id="searchInput" placeholder="Search item # or drug name" enterkeyhint="search">
+                <button type="button" class="icon-btn" id="searchPrev" aria-label="Previous match"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>
+                <button type="button" class="icon-btn primary" id="searchNext" aria-label="Find next"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            </div>
+            <div id="searchResultLoc" role="status" aria-live="polite"></div>
+            <div class="metric-pick">
+                <label for="metricSelect">Heat by</label>
+                <select id="metricSelect">
+                    <option value="d30">30-day demand</option>
+                    <option value="d60">60-day demand</option>
+                    <option value="d90">90-day demand</option>
+                    <option value="d180">180-day demand</option>
+                </select>
+            </div>
+            <fieldset class="view-toggle" id="viewToggle">
+                <legend>View</legend>
+                <input type="radio" name="density" id="sizeCompact" value="compact" checked>
+                <label for="sizeCompact">Compact</label>
+                <input type="radio" name="density" id="sizeLarge" value="large">
+                <label for="sizeLarge">Large</label>
+                <input type="radio" name="density" id="sizeSide" value="side">
+                <label for="sizeSide">Side by side</label>
+            </fieldset>
+            <span class="spacer"></span>
+            <button type="button" class="bm-btn" id="viewMarked" popovertarget="markedPanel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Bookmarked <b id="toolbarMarkedCount">0</b></button>
+        </div>
+        <div class="cell-details" id="cellDetails" aria-live="polite">
+            <div class="line muted">Select a pocket to see its details here.</div>
+            <div class="line muted">Click a pocket to copy and bookmark it; arrow keys move between pockets.</div>
+        </div>
+    </section>
+
+    <dialog id="dataPanel" class="side-panel anchored" popover aria-labelledby="dataTitle">
+        <div class="sp-head">
+            <h2 id="dataTitle">Data</h2>
+            <button type="button" class="close-btn" popovertarget="dataPanel" popovertargetaction="hide" aria-label="Close">×</button>
+        </div>
+        <section class="dp-section" aria-labelledby="dpInUse">
+            <h3 id="dpInUse">In use</h3>
+            <div class="src-line"><span class="src-name">Locations (lc_f):</span> <span id="locInfo" class="src-info">Waiting for pharmacy…</span></div>
+            <div class="src-line"><span class="src-name">Demand (item_w):</span> <span id="statsInfo" class="src-info">Waiting for pharmacy…</span></div>
+            <div class="dp-reload">
+                <button type="button" class="btn btn-secondary btn-small" id="refreshLc" onclick="loadLocations(true)">↻ Reload data</button>
+                <small id="lcInfo" class="hint" role="status" aria-live="polite">Loading carousel locations…</small>
+            </div>
+        </section>
+        <section class="dp-section" aria-labelledby="dpUpload">
+            <h3 id="dpUpload">Upload item_w</h3>
+            <div class="drop-zone" id="dropZone">
+                Drop an <b>item_w</b> export here (or anywhere on the page), or
+                <button type="button" class="link-btn" id="chooseFileBtn">choose a file</button>
+                <input type="file" id="fileInput" class="visually-hidden" accept=".xls,.xlsx,.csv" tabindex="-1" aria-hidden="true">
+            </div>
+            <small class="hint">Admins only. You'll choose the pharmacy and whether to append or replace.</small>
+        </section>
+        <section class="dp-section" id="exportPanel" aria-labelledby="dpExport">
+            <h3 id="dpExport">Export queries for the inventory software</h3>
+        <div class="export-body">
+            <p class="hint">Click a batch to copy its query, paste it into the inventory software's search, export, then upload the file here. Each batch stays under the 1,000-record export limit. Batches you've copied get a ✓.</p>
+            <div class="export-row"><span class="export-name">lc_f <small>locations</small></span><div class="export-btns" id="exportLc"></div></div>
+            <div class="export-row"><span class="export-name">item_w <small>all carousel items</small></span><div class="export-btns" id="exportItems"></div></div>
+            <div class="export-row"><span class="export-name">item_w <small>only items missing data</small></span><div class="export-btns" id="exportMissing"></div></div>
+        </div>
+        </section>
+    </dialog>
+
+    <div id="helpPanel" class="help-panel anchored" popover>
+        <h2>How to use</h2>
+        <ul>
+            <li>Hover a pocket to see its drug, item # and demand.</li>
+            <li>Click a pocket (or press Enter) to copy its location and bookmark it with a purple outline. Click again to remove the bookmark.</li>
+            <li>Arrow keys move between pockets. The selected pocket's details stay pinned at the top.</li>
+            <li>Each pan is seen from above: back at the top, front (pocket A, window side) at the bottom. Pan 23 is at the top and pan 1 at the bottom; they are next to each other on the loop.</li>
+            <li>Bookmarks are saved in this browser. Open the list with <b>Bookmarked</b>.</li>
+        </ul>
+    </div>
+
+    <dialog id="markedPanel" class="side-panel drawer" popover="manual" aria-labelledby="markedTitle">
+        <div class="sp-head">
+            <h2 id="markedTitle">Bookmarked <span class="count-badge" id="markedSummaryCount">0</span></h2>
+            <button type="button" class="close-btn" popovertarget="markedPanel" popovertargetaction="hide" aria-label="Close">×</button>
+        </div>
         <div class="marked-body">
             <div class="marked-actions">
                 <button type="button" class="btn btn-secondary btn-small" id="copyMarked">Copy list</button>
@@ -430,22 +535,7 @@
             </div>
             <div class="visually-hidden" role="status" id="markedStatus"></div>
         </div>
-    </details>
-
-    <section class="panel toolbar" aria-label="Search and selected location">
-        <div class="search-row">
-            <label for="searchInput" class="visually-hidden">Search item # or name</label>
-            <input type="search" id="searchInput" placeholder="Search item # or name…" enterkeyhint="search">
-            <button type="button" class="btn btn-secondary" id="searchPrev">Previous</button>
-            <button type="button" class="btn btn-primary" id="searchNext">Find next</button>
-            <div id="searchResultLoc" role="status" aria-live="polite"></div>
-            <button type="button" class="link-btn" id="viewMarked">Bookmarked: <b id="toolbarMarkedCount">0</b> · view list</button>
-        </div>
-        <div class="cell-details" id="cellDetails" aria-live="polite">
-            <div class="line muted">Click a pocket (or press Enter) to copy it and bookmark it (purple outline); click again to remove the bookmark.</div>
-            <div class="line muted">Arrow keys move between cells. Details of the selected cell appear here.</div>
-        </div>
-    </section>
+    </dialog>
 
     <div id="output"></div>
     <div id="toast" role="status" aria-live="polite"></div>
@@ -719,6 +809,7 @@
                 processData();
             });
             setupUpload();
+            trackDetailsBar();
             setupGridEvents();
             setupMarkedList();
             renderMarkedList();
@@ -1044,6 +1135,17 @@
             }
         }
 
+        // On phones the details bar is fixed to the bottom of the window; its height keeps the page's
+        // last rows and the pinned scrollbar clear of it.
+        function trackDetailsBar() {
+            const bar = document.getElementById('cellDetails');
+            const set = () => document.documentElement.style.setProperty('--details-h',
+                getComputedStyle(bar).position === 'fixed' ? `${bar.offsetHeight}px` : '0px');
+            new ResizeObserver(set).observe(bar);
+            matchMedia('(max-width: 600px)').addEventListener('change', set);
+            set();
+        }
+
         function setupUpload() {
             const zone = document.getElementById('dropZone');
             const input = document.getElementById('fileInput');
@@ -1060,9 +1162,20 @@
                 const file = e.dataTransfer.files[0];
                 if (file) openUploadDialog(file);
             });
-            // A file dropped anywhere else shouldn't make the browser navigate away from the app.
-            window.addEventListener('dragover', e => { if (hasFiles(e) && !zone.contains(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
-            window.addEventListener('drop', e => { if (hasFiles(e) && !zone.contains(e.target)) e.preventDefault(); });
+            // The drop zone lives in the Data panel, so a file dropped anywhere on the page is taken too.
+            window.addEventListener('dragover', e => {
+                if (!hasFiles(e) || zone.contains(e.target)) return;
+                e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+                document.body.classList.add('file-drag');
+            });
+            window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('file-drag'); });
+            window.addEventListener('drop', e => {
+                document.body.classList.remove('file-drag');
+                if (!hasFiles(e) || zone.contains(e.target)) return;
+                e.preventDefault();
+                const file = e.dataTransfer.files[0];
+                if (file) openUploadDialog(file);
+            });
 
             document.getElementById('uploadForm').addEventListener('submit', e => {
                 if (e.submitter && e.submitter.getAttribute('formmethod') === 'dialog') return; // Cancel
@@ -1353,12 +1466,6 @@
                 (next || document.querySelector('.marked-scroll')).focus();
             });
 
-            document.getElementById('viewMarked').addEventListener('click', () => {
-                const panel = document.getElementById('markedPanel');
-                panel.open = true;
-                panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                panel.querySelector('summary').focus({ preventScroll: true });
-            });
 
             document.getElementById('copyMarked').addEventListener('click', () => {
                 const rows = markedAsRows();
@@ -1453,8 +1560,9 @@
                 card.append(document.createElement('br'), b);
             }
             out.replaceChildren(card);
-            document.getElementById('status-msg').textContent =
-                kind === 'error' ? 'No data shown' : kind === 'loading' ? 'Loading…' : message;
+            const chip = document.getElementById('status-msg');
+            chip.textContent = kind === 'error' ? 'No data shown' : kind === 'loading' ? 'Loading…' : message;
+            chip.className = 'status-chip' + (kind === 'error' ? ' warn' : '');
             if (kind === 'error') for (const id of ['statsInfo']) {
                 const el = document.getElementById(id);
                 if (/Waiting|loading/i.test(el.textContent)) { el.textContent = '—'; el.className = 'src-info src-empty'; }
@@ -1683,7 +1791,7 @@
             showDetails(td);
         }
 
-        function buildLegend(maxP, counts) {
+        function buildLegend(maxP, counts, total) {
             const legend = document.getElementById('legend');
             const item = (swatch, text) => {
                 const d = document.createElement('div'); d.className = 'legend-item';
@@ -1694,7 +1802,7 @@
             const scale = document.createElement('div'); scale.className = 'legend-item heat-scale';
             const bar = document.createElement('span'); bar.className = 'heat-bar'; bar.setAttribute('aria-hidden', 'true');
             bar.style.background = `linear-gradient(90deg, ${[0, 0.25, 0.5, 0.75, 1].map(t => heatColor(t).bg).join(',')})`;
-            scale.append(`${metricInfo().label}: low`, bar, qty(maxP));
+            scale.append(`${metricInfo().label}${total ? ` · total ${qty(total)}` : ''}: 0`, bar, qty(maxP));
 
             const items = [
                 scale,
@@ -1705,9 +1813,7 @@
             if (counts.missing) items.push(item(sw('', 'background:#f8f9fa'), `Not in lc_f (${counts.missing})`));
             if (counts.merged) items.push(item(sw('swatch-merged'), `Merged pocket, divider removed (${counts.merged})`));
             if (counts.err) items.push(item(sw('swatch-error', '', '!'), `Layout error (${counts.err})`));
-            const markItem = item(sw('swatch-mark'), 'Bookmarked: ');
-            const n = document.createElement('b'); n.id = 'markedCount'; markItem.append(n);
-            items.push(markItem);
+            items.push(item(sw('swatch-mark'), 'Bookmarked'));
             legend.replaceChildren(...items);
             updateMarkedCount();
         }
@@ -1982,8 +2088,7 @@
                     }
                     unitTotals[unit] = unitPicks;
                     html += `<section class="carousel" data-cols="${geo.totalCols}" data-min-bin="${geo.minBinCols}">`
-                        + `<h2 class="carousel-title">${escapeAttr(pharmacy)} — Carousel ${unit}<span class="sub">${unitPicks ? `${qty(unitPicks)} · ${M.label}` : `no ${M.label}`}</span></h2>`
-                        + `<p class="carousel-note">Each pan seen from above: back at the top, front (pocket A, window side) at the bottom. Pan ${layout.shelves} is at the top and pan 1 at the bottom; they are next to each other on the loop.</p>`
+                        + `<h2 class="carousel-title">Carousel ${unit}<span class="sub">${unitPicks ? `${qty(unitPicks)} · ${M.label}` : `no ${M.label}`} · pan ${layout.shelves} at top, front (pocket A) at the bottom of each pan</span></h2>`
                         + `<div class="heatmap-container">${pans}</div>`
                         + `<div class="float-scroll" aria-hidden="true"><div></div></div></section>`;
                 }
@@ -1991,18 +2096,21 @@
                 document.getElementById('output').innerHTML = html;
                 clearSearch();
                 applyDensity();
-                buildLegend(maxP, counts);
+                buildLegend(maxP, counts, Object.values(unitTotals).reduce((a, b) => a + b, 0));
 
                 // Summary line: what the heat shows.
                 const totalPicks = Object.values(unitTotals).reduce((a, b) => a + b, 0);
-                status.replaceChildren(`${pharmacy} · Heat: ${M.label} (item_w)`);
-                const sub = document.createElement('span'); sub.className = 'sub';
-                sub.textContent = `${pharmacyRows.length.toLocaleString()} carousel locations · ${qty(totalPicks)} total`;
-                status.append(sub);
+                // Header chip: what is loaded, and how much of it has item_w demand.
+                const fmt = v => v.toLocaleString();
+                const locText = `${fmt(pharmacyRows.length)} locations`;
+                if (!coverage.with) { status.textContent = `${locText} · no item_w demand yet`; status.className = 'status-chip warn'; }
+                else if (coverage.with < coverage.items) { status.textContent = `${locText} · item_w for ${fmt(coverage.with)} of ${fmt(coverage.items)} items`; status.className = 'status-chip info'; }
+                else { status.textContent = `${locText} · item_w for all ${fmt(coverage.items)} items`; status.className = 'status-chip ok'; }
+                status.title = 'Open Data for details, upload and export';
                 const hint = (t) => Object.assign(document.createElement('div'), { className: 'line muted', textContent: t });
                 document.getElementById('cellDetails').replaceChildren(
-                    hint('Click a pocket (or press Enter) to copy it and bookmark it (purple outline); click again to remove the bookmark.'),
-                    hint('Arrow keys move between cells. Details of the selected cell appear here.'));
+                    hint('Select a pocket to see its details here.'),
+                    hint('Click a pocket to copy and bookmark it; arrow keys move between pockets.'));
 
                 // ---- Load balance (two-carousel pharmacies only) ----
                 const c1Total = unitTotals['1'] || 0, c2Total = unitTotals['2'] || 0;
