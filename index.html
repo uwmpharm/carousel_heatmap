@@ -243,6 +243,7 @@
         #uploadDialog select:user-invalid { border-color: #c92a2a; background: #fff5f5; }
         #uploadDialog select:user-invalid + .error-msg { display: block; }
         #uploadDialog .signed-in { font-size: 13px; }
+        #uploadDialog .file-warning { background: #fff9db; border-radius: 6px; padding: 10px 12px; font-size: 13px; margin: -8px 0 16px; overflow-wrap: anywhere; }
         #uploadError { color: #c92a2a; font-size: 13px; min-height: 1em; margin: 0 0 12px; }
         #uploadDialog .actions { display: flex; justify-content: flex-end; gap: 10px; }
         #uploadDialog .btn-cancel { background: #e9ecef; color: #333; }
@@ -288,13 +289,13 @@
             <button type="button" class="btn btn-secondary btn-small" id="refreshLc" onclick="loadLocations(true)">↻ Reload data</button>
         </div>
         <div>
-            <span class="ctrl-title">Upload new pick history</span>
+            <span class="ctrl-title">Upload new data</span>
             <div class="drop-zone" id="dropZone">
-                Drop an it_f <b>.xls</b> export here, or
+                Drop an <b>it_f</b> or <b>item_w</b> export here, or
                 <button type="button" class="link-btn" id="chooseFileBtn">choose a file</button>
                 <input type="file" id="fileInput" class="visually-hidden" accept=".xls,.xlsx,.csv" tabindex="-1" aria-hidden="true">
             </div>
-            <small class="hint">Admins only. You'll choose the pharmacy and whether to append or replace.</small>
+            <small class="hint">Admins only. The file type is detected from its columns. You'll choose the pharmacy and whether to append or replace.</small>
         </div>
     </section>
 
@@ -416,8 +417,9 @@
 
     <dialog id="uploadDialog" aria-labelledby="uploadTitle">
         <form id="uploadForm" novalidate>
-            <h1 id="uploadTitle">Upload pick history (it_f)</h1>
+            <h1 id="uploadTitle">Upload</h1>
             <p class="file-summary" id="fileSummary"></p>
+            <p class="file-warning" id="fileWarning" hidden></p>
 
             <div class="field">
                 <label for="uploadPharmacy">Pharmacy this file is for</label>
@@ -428,16 +430,16 @@
             </div>
 
             <fieldset>
-                <legend>What to do with this pharmacy's existing picks</legend>
+                <legend id="modeLegend">What to do with this pharmacy's existing data</legend>
                 <div class="choice">
                     <input type="radio" name="uploadMode" id="modeAppend" value="append" checked>
                     <label for="modeAppend">Append</label>
-                    <small>Keep the existing picks and add this file's. Picks already stored (same item and time) are skipped, so uploading a file twice never double-counts.</small>
+                    <small id="modeAppendHint"></small>
                 </div>
                 <div class="choice">
                     <input type="radio" name="uploadMode" id="modeReplace" value="replace">
                     <label for="modeReplace">Replace</label>
-                    <small>Delete all of this pharmacy's existing picks, then load this file.</small>
+                    <small id="modeReplaceHint"></small>
                 </div>
             </fieldset>
 
@@ -673,7 +675,21 @@
         // SheetJS parses .xls/.xlsx/.csv in the browser; it is loaded only when a file is dropped.
         const SHEETJS_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
         const SESSION_KEY = 'carousel.adminSession';
-        let pendingUpload = null; // { fileName, rows: [[item, isoTime]], start, end, filePharmacies, skipped }
+        let pendingUpload = null; // see parseUploadFile: { kind: 'it_f' | 'item_w', fileName, rows, filePharmacies, … }
+        const UPLOAD_KINDS = {
+            it_f: {
+                title: 'Upload pick history (it_f)', noun: 'picks', rpc: 'carousel_upload_picks',
+                legend: "What to do with this pharmacy's existing picks",
+                append: "Keep the existing picks and add this file's. Picks already stored (same item and time) are skipped, so uploading a file twice never double-counts.",
+                replace: "Delete all of this pharmacy's existing picks, then load this file."
+            },
+            item_w: {
+                title: 'Upload item settings (item_w)', noun: 'items', rpc: 'carousel_upload_items',
+                legend: "What to do with this pharmacy's existing items",
+                append: "Update the items in this file with its values and add new ones. Items not in this file are kept as they are.",
+                replace: "Delete all of this pharmacy's items, then load this file."
+            }
+        };
 
         function loadSheetJS() {
             if (window.XLSX) return Promise.resolve(window.XLSX);
@@ -732,34 +748,49 @@
             }
         }
 
-        async function parseItFile(file) {
+        // Read an uploaded export and work out which kind it is: it_f (pick history: Item + Created On)
+        // or item_w (item settings: Item + several dms_item_w columns).
+        async function parseUploadFile(file) {
             const XLSX = await loadSheetJS();
             const bytes = await file.arrayBuffer();
             // Excel's "Save as Web Page" writes a small .htm/.xls page whose rows live in a separate
             // "<name>_files" folder; that outer page alone has no data.
             const head = new TextDecoder().decode(bytes.slice(0, 200000));
-            if (/<frameset/i.test(head) && /WorksheetSource|_files\/sheet\d+\.htm/i.test(head) && !/<td[^>]*>\s*Created On/i.test(head)) {
+            if (/<frameset/i.test(head) && /WorksheetSource|_files\/sheet\d+\.htm/i.test(head) && !/<td[^>]*>\s*(Created On|Item)\s*</i.test(head)) {
                 throw new Error('this is only the outer page of an Excel "Web Page" file, and its rows are in a separate folder. ' +
                     'Open it in Excel, choose File → Save As → Excel Workbook (.xlsx), and upload that file.');
             }
             const wb = XLSX.read(bytes, { type: 'array' });
-            // Find the header row: the first row (of the first 20) with Item and Created On columns.
-            // Look in every sheet: an HTML export with a title table above the data reads as one sheet per table.
-            let grid = [], headerIdx = -1, col = {};
+            const itf = findHeader(XLSX, wb, names => names.includes('item') && names.includes('created on'));
+            if (itf) return { kind: 'it_f', ...parseItRows(XLSX, itf), fileName: file.name };
+
+            const columns = await itemWColumns();
+            const known = new Set(Object.keys(columns));
+            const itemw = findHeader(XLSX, wb, names => names.includes('item') &&
+                names.filter(n => known.has(colName(n)) && n !== 'item' && n !== 'pharmacy').length >= 3);
+            if (itemw) return { kind: 'item_w', ...parseItemWRows(itemw, columns), fileName: file.name };
+
+            throw new Error('This doesn\'t look like an it_f or item_w export. An it_f file needs "Item" and "Created On" columns; ' +
+                'an item_w file needs "Item" plus item_w columns such as "Replenishment Method" or "Demand Last 30 Days".');
+        }
+
+        // The header row: the first row (of the first 20) that passes test. Look in every sheet:
+        // an HTML export with a title table above the data reads as one sheet per table.
+        function findHeader(XLSX, wb, test) {
             for (const name of wb.SheetNames) {
-                grid = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' });
+                const grid = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' });
                 for (let i = 0; i < Math.min(grid.length, 20); i++) {
                     const names = grid[i].map(normHeader);
-                    if (names.includes('item') && names.includes('created on')) {
-                        headerIdx = i;
-                        names.forEach((n, j) => { if (!(n in col)) col[n] = j; });
-                        break;
-                    }
+                    if (!test(names)) continue;
+                    const col = {};
+                    names.forEach((n, j) => { if (n && !(n in col)) col[n] = j; });
+                    return { grid, headerIdx: i, col, headers: grid[i] };
                 }
-                if (headerIdx >= 0) break;
             }
-            if (headerIdx < 0) throw new Error('This doesn\'t look like an it_f export: no "Item" and "Created On" columns found.');
+            return null;
+        }
 
+        function parseItRows(XLSX, { grid, headerIdx, col }) {
             const rows = [], filePharmacies = new Set(), badDates = [];
             let skipped = 0, start = null, end = null;
             for (let i = headerIdx + 1; i < grid.length; i++) {
@@ -776,7 +807,79 @@
             }
             if (badDates.length) throw new Error(`${badDates.length} row(s) have a "Created On" value that isn't a date, e.g. ${badDates.slice(0, 3).join('; ')}.`);
             if (!rows.length) throw new Error('No pick rows found in this file.');
-            return { fileName: file.name, rows, start, end, filePharmacies: [...filePharmacies], skipped };
+            return { rows, start, end, filePharmacies: [...filePharmacies], skipped };
+        }
+
+        // --- item_w ---
+        // A header such as "Demand Last 31-60" matches the column demand_last_31_60.
+        const colName = n => n.replace(/ /g, '_');
+        let itemWColumnCache = null;
+        async function itemWColumns() {
+            if (!itemWColumnCache) {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/carousel_item_w_columns`, {
+                    method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' }, body: '{}'
+                });
+                if (!res.ok) throw new Error(`couldn't load the item_w column list (${res.status})`);
+                itemWColumnCache = Object.fromEntries((await res.json()).map(c => [c.name, c.type]));
+            }
+            return itemWColumnCache;
+        }
+
+        // One object per item, keyed by column name, each value turned into the column's type.
+        function parseItemWRows({ grid, headerIdx, col, headers }, columns) {
+            const used = {};          // column name -> index in the file
+            const ignored = [];       // file headers with no matching column
+            headers.forEach((h, j) => {
+                const n = normHeader(h);
+                if (!n) return;
+                const c = colName(n);
+                if (c in columns && !(c in used)) used[c] = j; else ignored.push(String(h).trim());
+            });
+            const missing = Object.keys(columns).filter(c => !(c in used) && c !== 'pharmacy');
+            const rows = [], filePharmacies = new Set(), bad = [], seen = new Map(), dupes = new Set();
+            for (let i = headerIdx + 1; i < grid.length; i++) {
+                const r = grid[i];
+                const item = unwrapExcelText(String(r[used.item] ?? '').trim()).trim();
+                if (!item) continue;                                  // blank / total rows
+                if (seen.has(item)) dupes.add(item); seen.set(item, i + 1);
+                const row = {};
+                for (const [c, j] of Object.entries(used)) {
+                    if (c === 'pharmacy') {
+                        const ph = String(r[j] ?? '').trim();
+                        if (ph) filePharmacies.add(ph);
+                        continue;
+                    }
+                    const v = cellValue(r[j], columns[c]);
+                    if (v === undefined) bad.push(`row ${i + 1}, ${String(headers[j]).trim()}: "${r[j]}"`);
+                    else if (v !== null) row[c] = v;
+                }
+                row.item = item;
+                rows.push(row);
+            }
+            if (bad.length) throw new Error(`${bad.length} cell(s) should be numbers but aren't, e.g. ${bad.slice(0, 3).join('; ')}.`);
+            if (dupes.size) throw new Error(`these items appear more than once: ${[...dupes].slice(0, 5).join(', ')}${dupes.size > 5 ? '…' : ''}. Each item should be on one row.`);
+            if (!rows.length) throw new Error('No item rows found in this file.');
+            return { rows, filePharmacies: [...filePharmacies], ignored, missing, stored: Object.keys(used).filter(c => c !== 'pharmacy').length };
+        }
+
+        // Cell -> value for a column type: null when empty, undefined when it can't be read.
+        function cellValue(v, type) {
+            if (v === null || v === undefined) return null;
+            if (typeof v === 'string') { v = unwrapExcelText(v).trim(); if (v === '') return null; }
+            if (type === 'bigint' || type === 'integer' || type === 'smallint' || type === 'double precision' || type === 'real' || type === 'numeric') {
+                let n = v;
+                if (typeof v === 'boolean') n = v ? 1 : 0;
+                else if (typeof v === 'string') {
+                    const t = v.replace(/[$,%\s]/g, '');
+                    if (/^(yes|true|y)$/i.test(t)) n = 1;
+                    else if (/^(no|false|n)$/i.test(t)) n = 0;
+                    else n = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t) ? Number(t) : NaN;
+                }
+                if (typeof n !== 'number' || !isFinite(n)) return undefined;
+                return /int/.test(type) ? Math.round(n) : n;
+            }
+            if (Object.prototype.toString.call(v) === '[object Date]') return isNaN(v) ? null : v.toISOString().slice(0, 10);
+            return String(v);
         }
 
         // --- Admin session (Supabase Auth, email + password) ---
@@ -836,7 +939,7 @@
             const status = document.getElementById('status-msg');
             status.textContent = `Reading ${file.name}…`;
             try {
-                pendingUpload = await parseItFile(file);
+                pendingUpload = await parseUploadFile(file);
             } catch (err) {
                 status.textContent = `Couldn't read ${file.name}: ${err.message}`;
                 return;
@@ -844,13 +947,26 @@
             status.textContent = `Read ${file.name}.`;
 
             const u = pendingUpload;
+            const kind = UPLOAD_KINDS[u.kind];
+            document.getElementById('uploadTitle').textContent = kind.title;
+            document.getElementById('modeLegend').textContent = kind.legend;
+            document.getElementById('modeAppendHint').textContent = kind.append;
+            document.getElementById('modeReplaceHint').textContent = kind.replace;
             const summary = document.getElementById('fileSummary');
             summary.innerHTML = '';
             const b = document.createElement('b'); b.textContent = u.fileName;
+            const counts = u.kind === 'it_f'
+                ? `${u.rows.length.toLocaleString()} picks, ${formatPeriod(u.start, u.end)}` +
+                  (u.skipped ? ` (${u.skipped.toLocaleString()} non-pick rows ignored)` : '')
+                : `${u.rows.length.toLocaleString()} items, ${u.stored} columns`;
             summary.append(b, document.createElement('br'),
-                `${u.rows.length.toLocaleString()} picks, ${formatPeriod(u.start, u.end)}` +
-                (u.skipped ? ` (${u.skipped.toLocaleString()} non-pick rows ignored)` : '') +
-                (u.filePharmacies.length ? `. Pharmacy column: ${u.filePharmacies.join(', ')}` : ''));
+                counts + (u.filePharmacies.length ? `. Pharmacy column: ${u.filePharmacies.join(', ')}` : ''));
+            const warn = document.getElementById('fileWarning');
+            const notes = [];
+            if (u.missing?.length) notes.push(`Not in this file, so left empty for these items: ${u.missing.join(', ')}.`);
+            if (u.ignored?.length) notes.push(`Not stored (no matching item_w column): ${u.ignored.join(', ')}.`);
+            warn.textContent = notes.join(' ');
+            warn.hidden = !notes.length;
 
             const select = document.getElementById('uploadPharmacy');
             const pharmacies = [...new Set(lcRows.map(r => r.pharmacy).filter(Boolean))].sort();
@@ -904,17 +1020,22 @@
                     await refreshSignInUI();
                     throw new Error('This account is not an admin for this app.');
                 }
-                errorEl.textContent = `Uploading ${u.rows.length.toLocaleString()} picks…`;
-                const result = await rpcAsUser('carousel_upload_picks',
+                const kind = UPLOAD_KINDS[u.kind];
+                errorEl.textContent = `Uploading ${u.rows.length.toLocaleString()} ${kind.noun}…`;
+                const result = await rpcAsUser(kind.rpc,
                     { p_pharmacy: pharmacy, p_rows: u.rows, p_mode: mode, p_file_name: u.fileName }, session);
 
                 document.getElementById('uploadDialog').close('done');
                 pendingUpload = null;
                 delete pharmacyData[pharmacy];
-                const dupes = result.duplicates || 0;
-                const msg = mode === 'replace'
-                    ? `Replaced ${pharmacy}'s picks: ${result.deleted.toLocaleString()} removed, ${result.inserted.toLocaleString()} loaded.`
-                    : `Added ${result.inserted.toLocaleString()} picks for ${pharmacy}` + (dupes ? ` (${dupes.toLocaleString()} already stored, skipped).` : '.');
+                const n = x => (x || 0).toLocaleString();
+                let msg;
+                if (u.kind === 'item_w') msg = mode === 'replace'
+                    ? `Replaced ${pharmacy}'s items: ${n(result.deleted)} removed, ${n(result.total)} loaded.`
+                    : `Item settings for ${pharmacy}: ${n(result.updated)} updated, ${n(result.added)} added.`;
+                else msg = mode === 'replace'
+                    ? `Replaced ${pharmacy}'s picks: ${n(result.deleted)} removed, ${n(result.inserted)} loaded.`
+                    : `Added ${n(result.inserted)} picks for ${pharmacy}` + (result.duplicates ? ` (${n(result.duplicates)} already stored, skipped).` : '.');
                 if (document.getElementById('pharmacySelect').value === pharmacy) await showPharmacy();
                 document.getElementById('status-msg').textContent = msg;
             } catch (err) {
