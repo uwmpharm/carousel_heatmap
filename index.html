@@ -432,7 +432,7 @@
                 <div class="choice">
                     <input type="radio" name="uploadMode" id="modeAppend" value="append" checked>
                     <label for="modeAppend">Append</label>
-                    <small>Add this file's picks. Existing picks in the same date/time span as the file are replaced, so re-uploading a file never double-counts.</small>
+                    <small>Keep the existing picks and add this file's. Picks already stored (same item and time) are skipped, so uploading a file twice never double-counts.</small>
                 </div>
                 <div class="choice">
                     <input type="radio" name="uploadMode" id="modeReplace" value="replace">
@@ -911,7 +911,10 @@
                 document.getElementById('uploadDialog').close('done');
                 pendingUpload = null;
                 delete pharmacyData[pharmacy];
-                const msg = `Uploaded ${result.inserted.toLocaleString()} picks for ${pharmacy} (${mode}; ${result.deleted.toLocaleString()} older picks removed).`;
+                const dupes = result.duplicates || 0;
+                const msg = mode === 'replace'
+                    ? `Replaced ${pharmacy}'s picks: ${result.deleted.toLocaleString()} removed, ${result.inserted.toLocaleString()} loaded.`
+                    : `Added ${result.inserted.toLocaleString()} picks for ${pharmacy}` + (dupes ? ` (${dupes.toLocaleString()} already stored, skipped).` : '.');
                 if (document.getElementById('pharmacySelect').value === pharmacy) await showPharmacy();
                 document.getElementById('status-msg').textContent = msg;
             } catch (err) {
