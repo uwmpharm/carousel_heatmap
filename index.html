@@ -1,12 +1,18 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Carousel Optimization Tool v19</title>
     <style>
         body { font-family: -apple-system, system-ui, sans-serif; padding: 20px; background: #f0f2f5; color: #333; }
         
         .controls-row { display: flex; gap: 15px; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
         .control-group { flex: 1; }
+        .lc-source { display: flex; flex-direction: column; gap: 4px; }
+        .lc-source select { margin-top: 8px; padding: 8px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+        .lc-source small { color: #666; }
+        .btn-refresh { background: #6c757d; color: white; padding: 6px 12px; font-size: 12px; align-self: flex-start; margin-top: 6px; }
         textarea { width: 100%; height: 100px; margin-top: 8px; font-family: monospace; font-size: 11px; border: 1px solid #ccc; border-radius: 4px; padding: 8px; box-sizing: border-box; resize: vertical; }
         
         .btn { border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2s; }
@@ -98,9 +104,13 @@
     <h1>Carousel Optimization Tool</h1>
     
     <div class="controls-row">
-        <div class="control-group">
-            <label><strong>1. Master Inventory (lc_f)</strong><br><small>Loc | Item # | Desc | Status | Width</small></label>
-            <textarea id="masterData" placeholder="Paste columns here..."></textarea>
+        <div class="control-group lc-source">
+            <label for="pharmacySelect"><strong>1. Pharmacy</strong><br><small>Carousel locations (lc_f) load automatically from Supabase</small></label>
+            <select id="pharmacySelect" disabled>
+                <option value="">Loading pharmacies…</option>
+            </select>
+            <small id="lcInfo" role="status" aria-live="polite">Connecting to Supabase…</small>
+            <button type="button" class="btn btn-refresh" id="refreshLc" onclick="loadLocations()">↻ Reload lc_f</button>
         </div>
         <div class="control-group">
             <label><strong>2. Pick History (it_f)</strong><br><small>Item # column</small></label>
@@ -115,7 +125,7 @@
     <button class="btn btn-update" onclick="processData()">Update Dashboard</button>
 
     <div class="top-meta">
-        <div id="status-msg">Ready</div>
+        <div id="status-msg" role="status" aria-live="polite">Ready</div>
         <div class="legend">
             <div class="legend-item"><div class="swatch" style="background:#fff;"></div> <span>Open (Unassigned)</span></div>
             <div class="legend-item"><div class="swatch" style="background:#e7f5ff;"></div> <span>Assigned (0 Picks)</span></div>
@@ -167,6 +177,108 @@
     <div id="toast">Copied!</div>
 
     <script>
+        // ---- Supabase (lc_f source) ----
+        // Publishable key: safe to ship in the browser. Access is limited by Row Level Security,
+        // which allows read-only SELECT on wms_lc_f.
+        const SUPABASE_URL = 'https://iynuqsbgnshlromwkzfl.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_qYy0w0btGs67ASUw8rIPug_Ken-W5AF';
+        const LC_TABLE = 'wms_lc_f';
+        const PAGE_SIZE = 1000; // PostgREST returns at most 1000 rows per request by default
+        const PHARMACY_STORAGE_KEY = 'carousel.pharmacy';
+
+        // Default carousel layout; a pharmacy whose data goes beyond it gets a larger grid.
+        const DEFAULT_SHELVES = 23;
+        const DEFAULT_BINS = 16;
+        const DEFAULT_SLOTS = ['A', 'B', 'C', 'D', 'E'];
+        const LOC_PATTERN = /^MC(\d+)\.(\d+)\.(\d+)([A-Z])$/;
+
+        let lcRows = []; // carousel (MC*) rows from wms_lc_f, all pharmacies
+
+        async function fetchAllLcRows() {
+            const params = new URLSearchParams({
+                select: 'pharmacy,location,forward_pick_item,description_1,location_status,width',
+                location: 'like.MC*',
+                order: 'pharmacy.asc,location.asc,id.asc'
+            });
+            const rows = [];
+            for (let from = 0; ; from += PAGE_SIZE) {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/${LC_TABLE}?${params}`, {
+                    headers: {
+                        apikey: SUPABASE_KEY,
+                        Range: `${from}-${from + PAGE_SIZE - 1}`
+                    }
+                });
+                if (!res.ok) throw new Error(`Supabase ${res.status}: ${(await res.text()).slice(0, 200)}`);
+                const page = await res.json();
+                rows.push(...page);
+                if (page.length < PAGE_SIZE) break;
+            }
+            // Only carousel locations: they start with 'MC'.
+            return rows.filter(r => r.location && r.location.startsWith('MC'));
+        }
+
+        async function loadLocations() {
+            const select = document.getElementById('pharmacySelect');
+            const info = document.getElementById('lcInfo');
+            const refresh = document.getElementById('refreshLc');
+            select.disabled = true;
+            refresh.disabled = true;
+            info.textContent = 'Loading carousel locations from Supabase…';
+            try {
+                lcRows = await fetchAllLcRows();
+                const counts = {};
+                lcRows.forEach(r => { const ph = r.pharmacy || '(none)'; counts[ph] = (counts[ph] || 0) + 1; });
+                const pharmacies = Object.keys(counts).sort();
+                const previous = select.value || localStorage.getItem(PHARMACY_STORAGE_KEY);
+
+                select.innerHTML = '';
+                pharmacies.forEach(ph => select.add(new Option(`${ph} (${counts[ph].toLocaleString()} locations)`, ph)));
+                if (!pharmacies.length) select.add(new Option('No carousel locations found', ''));
+                if (pharmacies.includes(previous)) select.value = previous;
+
+                select.disabled = pharmacies.length === 0;
+                info.textContent = `Loaded ${lcRows.length.toLocaleString()} carousel locations at ${new Date().toLocaleTimeString()}.`;
+            } catch (err) {
+                info.textContent = 'Could not load lc_f from Supabase: ' + err.message;
+            } finally {
+                refresh.disabled = false;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const select = document.getElementById('pharmacySelect');
+            select.addEventListener('change', () => {
+                localStorage.setItem(PHARMACY_STORAGE_KEY, select.value);
+                document.getElementById('status-msg').textContent =
+                    `Pharmacy changed to ${select.value}. Paste its pick history and item stats, then click Update Dashboard.`;
+            });
+            loadLocations();
+        });
+
+        // Build grid dimensions from the selected pharmacy's locations.
+        function getLayout(locations) {
+            const units = new Set();
+            let shelves = DEFAULT_SHELVES, bins = DEFAULT_BINS;
+            const slots = new Set(DEFAULT_SLOTS);
+            locations.forEach(loc => {
+                const m = LOC_PATTERN.exec(loc);
+                if (!m) return;
+                units.add(String(parseInt(m[1], 10)));
+                shelves = Math.max(shelves, parseInt(m[2], 10));
+                bins = Math.max(bins, parseInt(m[3], 10));
+                slots.add(m[4]);
+            });
+            return {
+                units: units.size ? [...units].sort((a, b) => a - b) : ['1', '2'],
+                shelves, bins,
+                slots: [...slots].sort()
+            };
+        }
+
+        function escapeAttr(v) {
+            return String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
         function toggleCellHighlight(el) { el.classList.toggle('clicked-highlight'); }
 
         // Smart Copy Logic: Distinguishes between Item # and Location Name
@@ -195,7 +307,8 @@
                 if (row.parentElement.tagName === 'THEAD' && row.rowIndex === 1) absCol += 1; 
                 if (absCol === 0) return;
                 const rows = table.rows;
-                const binIdx = Math.ceil(absCol / 5);
+                const slotCount = parseInt(table.dataset.slots, 10) || 5;
+                const binIdx = Math.ceil(absCol / slotCount);
                 if (rows[0].cells[binIdx]) rows[0].cells[binIdx].classList.add('col-highlight');
                 if (rows[1].cells[absCol - 1]) rows[1].cells[absCol - 1].classList.add('col-highlight');
                 const bodyRows = table.querySelector('tbody').rows;
@@ -233,7 +346,12 @@
             const status = document.getElementById('status-msg');
             status.innerHTML = "Processing...";
             try {
-                const masterText = document.getElementById('masterData').value.trim();
+                const pharmacy = document.getElementById('pharmacySelect').value;
+                if (!pharmacy) {
+                    status.innerHTML = lcRows.length ? "Select a pharmacy first." : "Carousel locations haven't loaded from Supabase yet.";
+                    return;
+                }
+                const pharmacyRows = lcRows.filter(r => r.pharmacy === pharmacy);
                 const pickText = document.getElementById('pickData').value.trim();
                 const statsText = document.getElementById('statsData').value.trim();
                 
@@ -245,22 +363,22 @@
 
                 const masterInfo = {};
                 const itemToLocs = {};
-                masterText.split('\n').forEach(line => {
-                    const p = line.split('\t');
-                    if(p.length >= 1) {
-                        const loc = p[0].trim();
-                        let id = (p[1] || "").trim();
-                        const name = (p[2] || "").trim().replace(/["']/g, "");
-                        const statusVal = (p[3] || "").trim().toUpperCase();
-                        const widthVal = (p[4] || "").trim();
-                        const isActualItem = id && id.toUpperCase() !== 'OPEN';
-                        masterInfo[loc] = { id, name, statusVal, widthVal, isActualItem };
-                        if(isActualItem) {
-                            if(!itemToLocs[id]) itemToLocs[id] = [];
-                            itemToLocs[id].push(loc);
-                        }
+                pharmacyRows.forEach(r => {
+                    const loc = (r.location || "").trim();
+                    if (!loc) return;
+                    const id = String(r.forward_pick_item ?? "").trim();
+                    const name = String(r.description_1 ?? "").trim().replace(/["']/g, "");
+                    const statusVal = String(r.location_status ?? "").trim().toUpperCase();
+                    const widthVal = r.width == null ? "" : String(r.width);
+                    const isActualItem = !!id && id.toUpperCase() !== 'OPEN';
+                    masterInfo[loc] = { id, name, statusVal, widthVal, isActualItem };
+                    if (isActualItem) {
+                        if (!itemToLocs[id]) itemToLocs[id] = [];
+                        itemToLocs[id].push(loc);
                     }
                 });
+                const layout = getLayout(Object.keys(masterInfo));
+                const lastSlot = layout.slots[layout.slots.length - 1];
 
                 const locPicks = {};
                 let maxP = 1;
@@ -275,25 +393,25 @@
                 });
 
                 let html = "";
-                for(let unit of ['1', '2']) {
-                    html += `<h2>Carousel ${unit}</h2><div class="heatmap-container"><table><thead>`;
+                for(let unit of layout.units) {
+                    html += `<h2>${escapeAttr(pharmacy)} — Carousel ${unit}</h2><div class="heatmap-container"><table data-slots="${layout.slots.length}"><thead>`;
                     html += `<tr><th class="shelf-lbl" rowspan="2">Shelf</th>`;
-                    for(let b=1; b<=16; b++) {
+                    for(let b=1; b<=layout.bins; b++) {
                         let ergo = (b >= 3 && b <= 12) ? "ergo-zone" : "";
-                        html += `<th colspan="5" class="${ergo} ${b<16?'bin-divider':''}">Bin ${b}</th>`;
+                        html += `<th colspan="${layout.slots.length}" class="${ergo} ${b<layout.bins?'bin-divider':''}">Bin ${b}</th>`;
                     }
                     html += `</tr><tr>`;
-                    for(let b=1; b<=16; b++) {
-                        for(let s of ['A','B','C','D','E']) {
-                            html += `<th class="${s==='E'&&b<16?'bin-divider':''}" style="font-size:8px; color:#888;">${s}</th>`;
+                    for(let b=1; b<=layout.bins; b++) {
+                        for(let s of layout.slots) {
+                            html += `<th class="${s===lastSlot&&b<layout.bins?'bin-divider':''}" style="font-size:8px; color:#888;">${s}</th>`;
                         }
                     }
                     html += `</tr></thead><tbody>`;
 
-                    for(let shelf=23; shelf>=1; shelf--) {
+                    for(let shelf=layout.shelves; shelf>=1; shelf--) {
                         html += `<tr><td class="shelf-lbl">${shelf}</td>`;
-                        for(let b=1; b<=16; b++) {
-                            for(let s of ['A','B','C','D','E']) {
+                        for(let b=1; b<=layout.bins; b++) {
+                            for(let s of layout.slots) {
                                 let loc = `MC${unit}.${shelf.toString().padStart(2, '0')}.${b.toString().padStart(2, '0')}${s}`;
                                 let picks = locPicks[loc] || 0;
                                 let master = masterInfo[loc];
@@ -337,11 +455,11 @@
                                 let drugName = (master && master.isActualItem) ? master.name.replace(/'/g, "\\'") : "";
                                 
                                 let clickAction = `onclick="smartCopy('${valToCopy}','${copyType}','${drugName}'); toggleCellHighlight(this);"`;
-                                let border = (s === 'E' && b < 16) ? "bin-divider" : "";
+                                let border = (s === lastSlot && b < layout.bins) ? "bin-divider" : "";
                                 
                                 html += `<td class="${border} ${cellClass}" 
                                             style="${bgColor ? 'background-color:'+bgColor+';' : ''} color:${textColor};" 
-                                            title="${tooltip}" data-search="${searchTag}" data-loc="${loc}" 
+                                            title="${escapeAttr(tooltip)}" data-search="${escapeAttr(searchTag)}" data-loc="${loc}" 
                                             ${clickAction}>${cellContent}</td>`;
                             }
                         }
@@ -350,7 +468,7 @@
                     html += `</tbody></table></div>`;
                 }
                 document.getElementById('output').innerHTML = html;
-                status.innerHTML = "Success";
+                status.textContent = `Showing ${pharmacy}: ${pharmacyRows.length.toLocaleString()} carousel locations`;
                 setupCrosshair();
 
                 // ---- Load Balancer ----
@@ -360,7 +478,9 @@
                     else if (loc.startsWith('MC2.')) c2Total += cnt;
                 });
                 const grandTotal = c1Total + c2Total;
-                if (grandTotal > 0) {
+                document.getElementById('loadBalancer').style.display = 'none';
+                // The balance bar compares two carousels; skip it for single-carousel pharmacies.
+                if (grandTotal > 0 && layout.units.length === 2 && layout.units[0] === '1' && layout.units[1] === '2') {
                     const p1 = c1Total / grandTotal;
                     const p2 = c2Total / grandTotal;
                     const pct1 = Math.round(p1 * 100);
