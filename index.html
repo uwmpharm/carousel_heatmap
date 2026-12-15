@@ -136,10 +136,19 @@
             width: calc(var(--cell-w) * var(--span)); min-width: calc(var(--cell-w) * var(--span)); max-width: calc(var(--cell-w) * var(--span));
             background-image:
                 repeating-linear-gradient(to bottom, transparent 0 3px, var(--bg, #fff) 3px 6px),
-                repeating-linear-gradient(to right, transparent 0 calc(var(--cell-w) * var(--ghost) - 1px), rgba(0,0,0,0.5) calc(var(--cell-w) * var(--ghost) - 1px) calc(var(--cell-w) * var(--ghost)));
+                repeating-linear-gradient(to right, transparent 0 calc(var(--ghost-w) - 1px), rgba(0,0,0,0.5) calc(var(--ghost-w) - 1px) var(--ghost-w));
         }
         .heatmap td.merged-bins { border-top: 2px solid #495057; border-bottom: 2px solid #495057; }
         .search-match { --bg: #1864ab; }
+
+        /* ---- To scale view: column widths come from <col> elements; one column = a fraction of a width unit ---- */
+        .heatmap.scale col.shelf-col { width: 44px; }
+        .heatmap.scale col.unit-col { width: var(--col-w); }
+        .heatmap.scale td, .heatmap.scale td.merged { width: auto; min-width: 0; max-width: none; }
+        .heatmap.scale td { text-overflow: clip; }
+        .heatmap.scale .scale-ruler { height: 26px; font-size: 11px; font-weight: normal; color: var(--text-muted); border-bottom: 2px solid #333;
+            background: repeating-linear-gradient(to right, transparent 0 calc(var(--tick-w) - 1px), #ced4da calc(var(--tick-w) - 1px) var(--tick-w)) bottom / 100% 6px no-repeat, #fff; }
+        .heatmap td.scale-gap { background: repeating-linear-gradient(135deg, #f1f3f5 0 4px, #fff 4px 8px) !important; color: var(--text-muted); font-size: 10px; font-weight: normal; cursor: default; }
 
         .heatmap tbody tr:hover td { box-shadow: inset 0 0 0 999px rgba(0, 123, 255, 0.12); }
         .heatmap tbody tr:hover .shelf-lbl { background-color: #e7f5ff !important; color: #1864ab; }
@@ -297,11 +306,13 @@
         <div class="summary">
             <div id="status-msg" role="status" aria-live="polite">Loading…</div>
             <fieldset class="view-toggle" id="viewToggle">
-                <legend>Grid size</legend>
+                <legend>Grid view</legend>
                 <input type="radio" name="density" id="densityFit" value="fit" checked>
                 <label for="densityFit">Fit to screen</label>
                 <input type="radio" name="density" id="densityComfy" value="comfortable">
                 <label for="densityComfy">Comfortable</label>
+                <input type="radio" name="density" id="densityScale" value="scale">
+                <label for="densityScale">To scale</label>
             </fieldset>
         </div>
         <div class="legend" id="legend"></div>
@@ -1202,11 +1213,19 @@
 
         // ---- Grid size ----
         function applyDensity() {
-            const fit = document.getElementById('densityFit').checked;
+            const fit = !document.getElementById('densityComfy').checked;
             const out = document.getElementById('output');
             out.classList.toggle('dense', fit);
             out.querySelectorAll('table.heatmap').forEach(table => {
                 const cols = parseInt(table.dataset.cols, 10);
+                if (table.classList.contains('scale')) {
+                    // Fill the width, but keep the smallest pocket at least 12px (scrolls sideways if needed).
+                    const avail = table.parentElement.clientWidth - 20 - 44 - 2;
+                    const colW = Math.max(avail / cols, 12 / (parseInt(table.dataset.minPocket, 10) || 1));
+                    table.style.setProperty('--col-w', colW + 'px');
+                    table.style.width = (44 + colW * cols) + 'px';
+                    return;
+                }
                 let w = 40;
                 if (fit) {
                     const container = table.parentElement;
@@ -1216,32 +1235,46 @@
                     w = Math.max(minW, Math.min(40, Math.floor(avail / cols)));
                 }
                 table.style.setProperty('--cell-w', w + 'px');
+                table.style.setProperty('--col-w', w + 'px');
             });
         }
 
         // ---- Keyboard: one tab stop per carousel, arrow keys move between cells ----
         // Cells can span columns (merged pockets), so find cells by grid column, not cellIndex.
+        // In the to-scale view a column may land on a gap; then take the nearest location cell in that row.
         function cellAt(table, r, col) {
             const row = table.tBodies[0].rows[r];
             if (!row) return null;
-            return [...row.cells].find(td => td.dataset.col && +td.dataset.col <= col && col < +td.dataset.col + +td.dataset.span) || null;
+            const cells = [...row.cells].filter(td => td.dataset.loc);
+            const hit = cells.find(td => +td.dataset.col <= col && col < +td.dataset.col + +td.dataset.span);
+            if (hit) return hit;
+            const dist = td => Math.min(Math.abs(+td.dataset.col - col), Math.abs(+td.dataset.col + +td.dataset.span - 1 - col));
+            return cells.sort((a, b) => dist(a) - dist(b))[0] || null;
+        }
+        const centerCol = td => +td.dataset.col + Math.floor((+td.dataset.span - 1) / 2);
+        function sibling(td, dir) {
+            let n = dir < 0 ? td.previousElementSibling : td.nextElementSibling;
+            while (n && !n.dataset.loc) n = dir < 0 ? n.previousElementSibling : n.nextElementSibling;
+            return n;
         }
         function moveFocus(from, to) {
-            if (!to || to.classList.contains('shelf-lbl')) return;
+            if (!to || !to.dataset.loc) return;
             from.tabIndex = -1; to.tabIndex = 0; to.focus();
         }
         function onGridKey(e) {
             const td = e.target.closest('td[data-loc]');
             if (!td) return;
             const table = td.closest('table');
-            const r = td.parentElement.sectionRowIndex, c = +td.dataset.col;
+            const r = td.parentElement.sectionRowIndex, c = centerCol(td);
             const rows = table.tBodies[0].rows.length, cols = +table.dataset.cols;
+            // Up/down skip shelves with no locations at all.
+            const vertical = dir => { for (let i = r + dir; i >= 0 && i < rows; i += dir) { const t = cellAt(table, i, c); if (t) return t; } return null; };
             let target = null;
             switch (e.key) {
-                case 'ArrowLeft': target = td.previousElementSibling; break;
-                case 'ArrowRight': target = td.nextElementSibling; break;
-                case 'ArrowUp': target = cellAt(table, Math.max(0, r - 1), c); break;
-                case 'ArrowDown': target = cellAt(table, Math.min(rows - 1, r + 1), c); break;
+                case 'ArrowLeft': target = sibling(td, -1); break;
+                case 'ArrowRight': target = sibling(td, 1); break;
+                case 'ArrowUp': target = vertical(-1); break;
+                case 'ArrowDown': target = vertical(1); break;
                 case 'Home': target = cellAt(table, r, 1); break;
                 case 'End': target = cellAt(table, r, cols); break;
                 case 'Enter': case ' ': e.preventDefault(); activateCell(td); return;
@@ -1275,9 +1308,11 @@
                 if (cell.dataset.col) { from = +cell.dataset.col; to = from + +cell.dataset.span - 1; }
                 else if (row.parentElement.tagName === 'THEAD' && row.rowIndex === 1) from = to = cell.cellIndex + 1;
                 else return;
-                const slotCount = parseInt(table.dataset.slots, 10) || 5;
-                for (let b = Math.ceil(from / slotCount); b <= Math.ceil(to / slotCount); b++) table.rows[0].cells[b]?.classList.add('col-highlight');
-                for (let c = from; c <= to; c++) table.rows[1].cells[c - 1]?.classList.add('col-highlight');
+                if (!table.classList.contains('scale')) {
+                    const slotCount = parseInt(table.dataset.slots, 10) || 5;
+                    for (let b = Math.ceil(from / slotCount); b <= Math.ceil(to / slotCount); b++) table.rows[0].cells[b]?.classList.add('col-highlight');
+                    for (let c = from; c <= to; c++) table.rows[1].cells[c - 1]?.classList.add('col-highlight');
+                }
                 for (const r of table.tBodies[0].rows) for (const td of r.cells) {
                     if (!td.dataset.col) continue;
                     const a = +td.dataset.col, z = a + +td.dataset.span - 1;
@@ -1290,9 +1325,13 @@
 
             document.querySelectorAll('input[name=density]').forEach(r => r.addEventListener('change', () => {
                 localStorage.setItem(DENSITY_KEY, r.value);
-                applyDensity();
+                // The to-scale view is laid out differently, so switching in or out of it redraws the grid.
+                const drawnToScale = !!document.querySelector('#output table.heatmap.scale');
+                if (current && drawnToScale !== (r.value === 'scale')) processData(); else applyDensity();
             }));
-            if (localStorage.getItem(DENSITY_KEY) === 'comfortable') document.getElementById('densityComfy').checked = true;
+            const savedView = localStorage.getItem(DENSITY_KEY);
+            if (savedView === 'comfortable') document.getElementById('densityComfy').checked = true;
+            if (savedView === 'scale') document.getElementById('densityScale').checked = true;
             let resizeTimer;
             window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(applyDensity, 150); });
 
@@ -1403,6 +1442,61 @@
             return segs;
         }
 
+        // ---- To scale view geometry ----
+        // Each bin's lc_f width is the width of the whole bin; its pockets (front to back) split it evenly.
+        // The table has one column per 1/F of a width unit, with F the smallest whole number that makes
+        // every pocket a whole number of columns. Every shelf is drawn as wide as the widest shelf.
+        function scaleGeometry(unit, layout, masterInfo) {
+            const n = layout.slots.length;
+            const shelves = {};
+            let full = 0;
+            const widths = new Set();
+            for (let shelf = 1; shelf <= layout.shelves; shelf++) {
+                const bins = {};
+                for (let b = 1; b <= layout.bins; b++) {
+                    let w = null;
+                    for (const s of layout.slots) {
+                        const m = masterInfo[`MC${unit}.${String(shelf).padStart(2, '0')}.${String(b).padStart(2, '0')}${s}`];
+                        if (!m) continue;
+                        const v = parseFloat(m.widthVal);
+                        w = Math.max(w ?? 0, v > 0 ? v : 0);
+                    }
+                    if (w !== null) { bins[b] = w || 6; widths.add(bins[b]); }   // no width recorded: assume 6
+                }
+                const total = Object.values(bins).reduce((a, w) => a + w, 0);
+                full = Math.max(full, total);
+                shelves[shelf] = { bins, total };
+            }
+            let F = 1;
+            while (F < 60 && ![...widths].every(w => Math.abs(w * F / n - Math.round(w * F / n)) < 1e-6)) F++;
+            const pocketCols = w => Math.max(1, Math.round(w * F / n));
+            const totalCols = Math.max(1, Math.round(full * F));
+            let minPocket = Infinity;
+            for (const [shelf, info] of Object.entries(shelves)) {
+                const present = Object.keys(info.bins).map(Number);
+                const binCols = {}, binStart = {}, gaps = [];
+                present.forEach(b => { binCols[b] = pocketCols(info.bins[b]) * n; minPocket = Math.min(minPocket, pocketCols(info.bins[b])); });
+                const used = present.reduce((a, b) => a + binCols[b], 0);
+                let shortfall = totalCols - used;
+                const maxBin = present.length ? Math.max(...present) : 0;
+                const missing = [];
+                for (let b = 1; b <= maxBin; b++) if (!(b in binCols)) missing.push(b);
+                const gapCols = {};
+                if (shortfall > 0 && missing.length) {
+                    missing.forEach((b, i) => { gapCols[b] = Math.floor(shortfall / missing.length) + (i < shortfall % missing.length ? 1 : 0); });
+                    shortfall = 0;
+                }
+                let col = 1;
+                for (let b = 1; b <= maxBin; b++) {
+                    if (b in binCols) { binStart[b] = col; col += binCols[b]; }
+                    else if (gapCols[b]) { gaps.push({ col, span: gapCols[b], bin: b, width: gapCols[b] / F }); col += gapCols[b]; }
+                }
+                if (shortfall > 0) gaps.push({ col, span: shortfall, bin: null, width: shortfall / F, empty: !present.length });
+                Object.assign(info, { binCols, binStart, gaps });
+            }
+            return { shelves, F, full, totalCols, n, pocketCols: b => b, minPocket: isFinite(minPocket) ? minPocket : 1 };
+        }
+
         function processData() {
             const status = document.getElementById('status-msg');
             const pharmacy = document.getElementById('pharmacySelect').value;
@@ -1467,13 +1561,23 @@
                 const marks = markedSet(pharmacy);
                 const counts = { merged: 0, err: 0, missing: 0 };
                 const unitTotals = {};
+                const scaleView = document.getElementById('densityScale').checked;
                 let html = '';
                 for (const unit of layout.units) {
                     let unitPicks = 0, zonePicks = 0, firstFocusable = true;
                     let body = '';
+                    const geo = scaleView ? scaleGeometry(unit, layout, masterInfo) : null;
                     for (let shelf = layout.shelves; shelf >= 1; shelf--) {
                         body += `<tr><th scope="row" class="shelf-lbl">${shelf}</th>`;
+                        const rowCells = [];   // [col, html], sorted by col before output (gaps interleave in to-scale view)
+                        const g = geo?.shelves[shelf];
+                        if (g) for (const gap of g.gaps) {
+                            const what = gap.empty ? `Shelf ${shelf}: no locations in lc_f` : gap.bin ? `Bin ${gap.bin}: not in lc_f` : 'Space not covered by any bin in lc_f';
+                            const label = `${what} (${+gap.width.toFixed(2)} wide)`;
+                            rowCells.push([gap.col, `<td class="scale-gap${gap.col + gap.span - 1 < geo.totalCols ? ' bin-divider' : ''}" colspan="${gap.span}" data-col="${gap.col}" data-span="${gap.span}" title="${escapeAttr(label)}">${gap.span / geo.totalCols > 0.08 ? escapeAttr(gap.empty ? 'No locations in lc_f' : 'not in lc_f') : ''}</td>`]);
+                        }
                         for (const seg of buildShelfSegments(unit, shelf, layout, masterInfo)) {
+                            if (g && !(seg.startBin in g.binCols)) continue;   // whole bin absent: drawn as a gap
                             const loc = seg.loc, master = masterInfo[loc];
                             const picks = locPicks[loc] || 0;
                             const assigned = !!(master && master.isActualItem);
@@ -1494,9 +1598,17 @@
                             } else {
                                 cls = 'status-assigned-idle'; content = '0';
                             }
+                            // Where the cell sits, in table columns.
+                            let col = seg.col, span = seg.span, ghost = seg.endBin > seg.startBin ? layout.slots.length : 1;
+                            if (g) {
+                                const pc = b => g.binCols[b] / layout.slots.length;
+                                col = g.binStart[seg.startBin] + (seg.col - 1) % layout.slots.length * pc(seg.startBin);
+                                span = seg.covers.reduce((a, c) => a + (pc(parseInt(c.slice(-3, -1), 10)) || 0), 0);
+                                ghost = seg.endBin > seg.startBin ? g.binCols[seg.startBin] : pc(seg.startBin);
+                            }
                             if (seg.span > 1) {
                                 cls += seg.endBin > seg.startBin ? ' merged merged-bins' : ' merged';
-                                style += `--span:${seg.span};--ghost:${seg.endBin > seg.startBin ? layout.slots.length : 1};`;
+                                style += `--span:${seg.span};--ghost-w:calc(var(--col-w) * ${ghost});`;
                                 if (!seg.error) counts.merged++;
                             }
                             if (marks.has(loc)) cls += ' clicked-highlight';
@@ -1511,9 +1623,10 @@
                             for (const c of seg.covers.slice(1)) current.coveredBy[c] = loc;
                             const search = assigned ? ` data-search="${escapeAttr(`${master.id} ${master.name}`.toLowerCase())}"` : '';
                             const tab = firstFocusable ? 0 : -1; firstFocusable = false;
-                            const span = seg.span > 1 ? ` colspan="${seg.span}"` : '';
-                            body += `<td class="${cls.trim()}"${style ? ` style="${style}"` : ''}${span} data-col="${seg.col}" data-span="${seg.span}" data-loc="${loc}"${search} tabindex="${tab}">${content}</td>`;
+                            rowCells.push([col, `<td class="${cls.trim()}"${style ? ` style="${style}"` : ''}${span > 1 ? ` colspan="${span}"` : ''} data-col="${col}" data-span="${span}" data-loc="${loc}"${search} tabindex="${tab}">${content}</td>`]);
                         }
+                        rowCells.sort((a, b) => a[0] - b[0]);
+                        body += rowCells.map(c => c[1]).join('');
                         body += '</tr>';
                     }
                     unitTotals[unit] = unitPicks;
@@ -1522,6 +1635,14 @@
                         ? `${unitPicks.toLocaleString()} picks · ${zonePct}% in comfort zone`
                         : 'no picks';
                     html += `<h2 class="carousel-title">${escapeAttr(pharmacy)} — Carousel ${unit}<span class="sub">${sub}</span></h2>`;
+                    if (geo) {
+                        const tick = Math.min(...[...new Set(Object.values(geo.shelves).flatMap(sh => Object.values(sh.bins)))]) || 6;
+                        html += `<div class="heatmap-container"><table class="heatmap scale" data-slots="${layout.slots.length}" data-cols="${geo.totalCols}" data-min-pocket="${geo.minPocket}" style="--tick-w:calc(var(--col-w) * ${tick * geo.F})" aria-label="${escapeAttr(pharmacy)} carousel ${unit}, drawn to scale">`;
+                        html += `<colgroup><col class="shelf-col"><col class="unit-col" span="${geo.totalCols}"></colgroup><thead>`;
+                        html += `<tr><th class="shelf-lbl" scope="col">Shelf</th><th class="scale-ruler" colspan="${geo.totalCols}" scope="col">Drawn to scale · full shelf = ${+geo.full.toFixed(2)} wide · ticks every ${+tick.toFixed(2)}</th></tr>`;
+                        html += `</thead><tbody>${body}</tbody></table></div>`;
+                        continue;
+                    }
                     html += `<div class="heatmap-container"><table class="heatmap" data-slots="${layout.slots.length}" data-cols="${cols}" aria-label="${escapeAttr(pharmacy)} carousel ${unit}"><thead>`;
                     html += `<tr><th class="shelf-lbl" rowspan="2" scope="col">Shelf</th>`;
                     for (let b = 1; b <= layout.bins; b++) {
