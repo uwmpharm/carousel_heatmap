@@ -140,6 +140,43 @@
         .search-match { background-color: #1864ab !important; color: white !important; z-index: 125; }
         .search-current { box-shadow: 0 0 0 3px #fab005, 0 0 14px #1864ab !important; z-index: 135; }
 
+        /* ---- Marked-for-removal list ---- */
+        .marked-panel { padding: 0; }
+        .marked-panel summary { padding: 12px 20px; cursor: pointer; font-size: 14px; font-weight: bold; }
+        .marked-panel[open] summary { border-bottom: 1px solid #eee; }
+        .count-badge { display: inline-block; min-width: 20px; padding: 1px 7px; margin-left: 6px; border-radius: 10px; background: #fde7fd; color: #8a008a; font-size: 12px; text-align: center; }
+        .marked-body { padding: 12px 20px 16px; }
+        .marked-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+        .marked-actions .spacer { flex: 1; }
+        .btn-danger-outline { background: #fff; color: var(--danger); border: 1px solid var(--danger); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        /* Fixed height: marking a cell must not change the height of anything above the grid. */
+        .marked-scroll { height: 220px; overflow: auto; border: 1px solid #eee; border-radius: 6px; overscroll-behavior: contain; }
+        .marked-table { width: 100%; min-inline-size: 560px; border-collapse: collapse; font-size: 13px; }
+        .marked-table caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+        .marked-table th, .marked-table td { padding: 6px 10px; text-align: left; border-bottom: 1px solid #f1f3f5; white-space: nowrap; }
+        .marked-table td.name { white-space: normal; }
+        .marked-table td.num, .marked-table th.num { text-align: right; }
+        .marked-table thead th { position: sticky; top: 0; background: #f8f9fa; z-index: 1; font-size: 12px; color: var(--text-muted); }
+        .marked-table th:has(> button) { padding: 0; }
+        .marked-table th > button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 4px; width: 100%; min-height: 30px; padding: 6px 10px; cursor: pointer; font-weight: bold; }
+        .marked-table th.num > button { justify-content: flex-end; }
+        .marked-table th > button:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+        .sort-icon { width: 10px; height: 10px; opacity: 0.35; }
+        .marked-table th[aria-sort] .sort-icon { opacity: 1; }
+        .marked-table th[aria-sort="descending"] .sort-icon { transform: rotate(180deg); }
+        .marked-table .loc-link { font-family: monospace; font-size: 13px; font-weight: bold; }
+        .marked-empty { margin: 0; padding: 30px 12px; text-align: center; color: var(--text-muted); font-size: 13px; }
+        .jump-flash { animation: jump-flash 1.6s ease-out; }
+        @keyframes jump-flash { 0%, 40% { box-shadow: 0 0 0 4px #fab005, 0 0 18px 6px #fab005; } 100% { box-shadow: none; } }
+        @media (prefers-reduced-motion: reduce) { .jump-flash { animation: none; box-shadow: 0 0 0 4px #fab005; } }
+
+        #clearDialog { width: min(420px, calc(100vw - 32px)); border: none; border-radius: 10px; padding: 24px; box-shadow: 0 10px 40px rgba(0,0,0,0.25); }
+        #clearDialog h1 { font-size: 18px; margin: 0 0 8px; }
+        #clearDialog p { font-size: 14px; color: var(--text-muted); margin: 0 0 18px; }
+        #clearDialog .actions { display: flex; justify-content: flex-end; gap: 10px; }
+        .btn-danger { background: var(--danger); color: white; }
+
         /* ---- Page states ---- */
         .state-card { margin-top: 20px; padding: 40px 20px; text-align: center; font-size: 15px; color: var(--text-muted); }
         .state-card.state-error { color: var(--danger); }
@@ -276,6 +313,35 @@
         </div>
     </section>
 
+    <details class="panel marked-panel" id="markedPanel">
+        <summary>Marked for removal<span class="count-badge" id="markedSummaryCount">0</span></summary>
+        <div class="marked-body">
+            <div class="marked-actions">
+                <button type="button" class="btn btn-secondary btn-small" id="copyMarked">Copy list</button>
+                <button type="button" class="btn btn-secondary btn-small" id="downloadMarked">Download CSV</button>
+                <span class="spacer"></span>
+                <button type="button" class="btn btn-danger-outline btn-small" id="clearMarked">Clear all…</button>
+            </div>
+            <div class="marked-scroll" role="region" aria-labelledby="markedCaption" tabindex="0">
+                <table class="marked-table" id="markedTable">
+                    <caption id="markedCaption">Marked for removal</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col" data-key="loc" data-type="text"><button type="button" commandfor="markedTable" command="--sort" aria-description="Sortable">Location <svg class="sort-icon" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1 9 8H1z" fill="currentColor"/></svg></button></th>
+                            <th scope="col" data-key="item" data-type="text"><button type="button" commandfor="markedTable" command="--sort" aria-description="Sortable">Item # <svg class="sort-icon" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1 9 8H1z" fill="currentColor"/></svg></button></th>
+                            <th scope="col" data-key="name" data-type="text"><button type="button" commandfor="markedTable" command="--sort" aria-description="Sortable">Description <svg class="sort-icon" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1 9 8H1z" fill="currentColor"/></svg></button></th>
+                            <th scope="col" class="num" data-key="picks" data-type="number"><button type="button" commandfor="markedTable" command="--sort" aria-description="Sortable">Picks <svg class="sort-icon" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1 9 8H1z" fill="currentColor"/></svg></button></th>
+                            <th scope="col"><span class="visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="markedBody"></tbody>
+                </table>
+                <p class="marked-empty" id="markedEmpty">Nothing marked yet. Click a cell in the grid to mark it for removal.</p>
+            </div>
+            <div class="visually-hidden" role="status" id="markedStatus"></div>
+        </div>
+    </details>
+
     <section class="panel toolbar" aria-label="Search and selected location">
         <div class="search-row">
             <label for="searchInput" class="visually-hidden">Search item # or name</label>
@@ -283,6 +349,7 @@
             <button type="button" class="btn btn-secondary" id="searchPrev">Previous</button>
             <button type="button" class="btn btn-primary" id="searchNext">Find next</button>
             <div id="searchResultLoc" role="status" aria-live="polite"></div>
+            <button type="button" class="link-btn" id="viewMarked">Marked: <b id="toolbarMarkedCount">0</b> · view list</button>
         </div>
         <div class="cell-details" id="cellDetails" aria-live="polite">
             <div class="line muted">Click a cell (or press Enter) to copy it and mark it for removal (purple outline); click again to unmark.</div>
@@ -292,6 +359,15 @@
 
     <div id="output"></div>
     <div id="toast" role="status" aria-live="polite"></div>
+
+    <dialog id="clearDialog" aria-labelledby="clearTitle">
+        <h1 id="clearTitle">Clear all marks?</h1>
+        <p id="clearText"></p>
+        <form method="dialog" class="actions">
+            <button class="btn btn-secondary" value="cancel" autofocus>Keep marks</button>
+            <button class="btn btn-danger" value="clear">Clear all</button>
+        </form>
+    </dialog>
 
     <dialog id="uploadDialog" aria-labelledby="uploadTitle">
         <form id="uploadForm" novalidate>
@@ -511,6 +587,8 @@
             }));
             setupUpload();
             setupGridEvents();
+            setupMarkedList();
+            renderMarkedList();
             loadLocations();
         });
 
@@ -852,8 +930,164 @@
         }
 
         function updateMarkedCount() {
-            const el = document.getElementById('markedCount');
-            if (el && current) el.textContent = markedSet(current.pharmacy).size.toLocaleString();
+            if (!current) return;
+            const n = markedSet(current.pharmacy).size.toLocaleString();
+            for (const id of ['markedCount', 'markedSummaryCount', 'toolbarMarkedCount']) {
+                const el = document.getElementById(id);
+                if (el) el.textContent = n;
+            }
+            renderMarkedList();
+        }
+
+        // ---- Marked-for-removal list ----
+        const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+        let markedSort = { key: 'loc', type: 'text', direction: 'ascending' };
+
+        function markedRows() {
+            if (!current) return [];
+            return [...markedSet(current.pharmacy)].map(loc => current.cells[loc] || { loc, item: '', name: '', picks: 0 });
+        }
+
+        function renderMarkedList() {
+            const body = document.getElementById('markedBody');
+            const rows = markedRows();
+            document.getElementById('markedCaption').textContent = current ? `Marked for removal at ${current.pharmacy}` : 'Marked for removal';
+            document.getElementById('markedEmpty').hidden = rows.length > 0;
+            for (const id of ['copyMarked', 'downloadMarked', 'clearMarked']) document.getElementById(id).disabled = rows.length === 0;
+
+            const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+            const trs = rows.map(info => {
+                const tr = make('tr'); tr.dataset.loc = info.loc;
+                const jump = make('button', 'link-btn loc-link', info.loc);
+                jump.type = 'button'; jump.dataset.action = 'jump';
+                jump.setAttribute('aria-label', `Show ${info.loc} in the grid`);
+                const unmark = make('button', 'btn btn-secondary btn-small', 'Unmark');
+                unmark.type = 'button'; unmark.dataset.action = 'unmark';
+                unmark.setAttribute('aria-label', `Unmark ${info.loc}`);
+                const tdLoc = make('td'); tdLoc.dataset.value = info.loc; tdLoc.append(jump);
+                const tdItem = make('td', null, info.item || '—'); tdItem.dataset.value = info.item;
+                const tdName = make('td', 'name', info.name || (info.item ? '' : 'Open location')); tdName.dataset.value = info.name;
+                const tdPicks = make('td', 'num', (info.picks || 0).toLocaleString()); tdPicks.dataset.value = info.picks || 0;
+                const tdAct = make('td'); tdAct.append(unmark);
+                tr.append(tdLoc, tdItem, tdName, tdPicks, tdAct);
+                return tr;
+            });
+            body.replaceChildren(...sortMarkedRows(trs));
+        }
+
+        function sortMarkedRows(rows) {
+            const table = document.getElementById('markedTable');
+            const index = [...table.tHead.rows[0].cells].findIndex(th => th.dataset.key === markedSort.key);
+            const factor = markedSort.direction === 'ascending' ? 1 : -1;
+            const value = row => row.cells[index].dataset.value ?? '';
+            return rows.sort((a, b) => factor * (markedSort.type === 'number'
+                ? Number(value(a)) - Number(value(b))
+                : collator.compare(value(a), value(b))));
+        }
+
+        function sortMarkedBy(button) {
+            const th = button.closest('th');
+            const direction = th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';
+            for (const header of th.parentElement.cells) header.removeAttribute('aria-sort');
+            th.setAttribute('aria-sort', direction);
+            markedSort = { key: th.dataset.key, type: th.dataset.type, direction };
+            const body = document.getElementById('markedBody');
+            const rows = sortMarkedRows([...body.rows]);
+            // Move the existing rows (keeps focus inside them); moveBefore where supported.
+            for (const row of rows) (body.moveBefore ? body.moveBefore(row, null) : body.append(row));
+            document.getElementById('markedStatus').textContent =
+                `Sorted by ${button.textContent.trim()}, ${direction}, ${rows.length} rows`;
+        }
+
+        function jumpToCell(loc) {
+            const td = document.querySelector(`#output td[data-loc="${loc}"]`);
+            if (!td) return;
+            const prev = td.closest('table').querySelector('td[tabindex="0"]');
+            if (prev && prev !== td) { prev.tabIndex = -1; td.tabIndex = 0; }
+            td.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+            td.focus({ preventScroll: true });
+            showDetails(td);
+            td.classList.remove('jump-flash'); void td.offsetWidth; td.classList.add('jump-flash');
+            setTimeout(() => td.classList.remove('jump-flash'), 1700);
+        }
+
+        function markedAsRows() {
+            const period = pharmacyData[current.pharmacy]?.period || '';
+            const header = ['Pharmacy', 'Location', 'Item #', 'Description', 'Picks', 'Pick period'];
+            const body = sortMarkedRows([...document.getElementById('markedBody').rows]).map(tr => {
+                const info = current.cells[tr.dataset.loc] || { loc: tr.dataset.loc };
+                return [current.pharmacy, info.loc, info.item || '', info.name || '', String(info.picks || 0), period];
+            });
+            return [header, ...body];
+        }
+
+        function setupMarkedList() {
+            const table = document.getElementById('markedTable');
+            table.addEventListener('command', e => { if (e.command === '--sort') sortMarkedBy(e.source); });
+            // Without invoker commands support, wire the same sort to click (never both: it would sort twice).
+            if (!('commandForElement' in HTMLButtonElement.prototype)) {
+                for (const button of table.tHead.querySelectorAll('button[command="--sort"]')) {
+                    button.addEventListener('click', () => sortMarkedBy(button));
+                }
+            }
+            table.tHead.rows[0].cells[0].setAttribute('aria-sort', 'ascending');
+
+            document.getElementById('markedBody').addEventListener('click', e => {
+                const btn = e.target.closest('button[data-action]');
+                if (!btn) return;
+                const tr = btn.closest('tr');
+                const loc = tr.dataset.loc;
+                if (btn.dataset.action === 'jump') { jumpToCell(loc); return; }
+                // Unmark: keep keyboard focus in the list (next row's Unmark, else the list itself).
+                const nextLoc = (tr.nextElementSibling || tr.previousElementSibling)?.dataset.loc;
+                const td = document.querySelector(`#output td[data-loc="${loc}"]`);
+                if (td) toggleMark(td); else { markedSet(current.pharmacy).delete(loc); updateMarkedCount(); }
+                const next = nextLoc && document.querySelector(`#markedBody tr[data-loc="${nextLoc}"] button[data-action="unmark"]`);
+                (next || document.querySelector('.marked-scroll')).focus();
+            });
+
+            document.getElementById('viewMarked').addEventListener('click', () => {
+                const panel = document.getElementById('markedPanel');
+                panel.open = true;
+                panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                panel.querySelector('summary').focus({ preventScroll: true });
+            });
+
+            document.getElementById('copyMarked').addEventListener('click', () => {
+                const rows = markedAsRows();
+                const tsv = rows.map(r => r.map(v => v.replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
+                navigator.clipboard.writeText(tsv).then(
+                    () => showToast([`Copied ${rows.length - 1} marked location${rows.length === 2 ? '' : 's'} (paste into Excel)`]),
+                    () => showToast(["Couldn't copy to the clipboard."]));
+            });
+
+            document.getElementById('downloadMarked').addEventListener('click', () => {
+                const csv = markedAsRows().map(r => r.map(v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(',')).join('\r\n');
+                const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }); // BOM so Excel reads UTF-8
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = `marked-for-removal_${current.pharmacy}_${new Date().toISOString().slice(0, 10)}.csv`;
+                document.body.append(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            });
+
+            const dialog = document.getElementById('clearDialog');
+            document.getElementById('clearMarked').addEventListener('click', () => {
+                const n = markedSet(current.pharmacy).size;
+                document.getElementById('clearText').textContent =
+                    `This removes the purple outline from all ${n} marked location${n === 1 ? '' : 's'} at ${current.pharmacy}. You can't undo this.`;
+                dialog.returnValue = '';
+                dialog.showModal();
+            });
+            dialog.addEventListener('close', () => {
+                const choice = dialog.returnValue;
+                dialog.returnValue = '';
+                if (choice !== 'clear') return;
+                markedSet(current.pharmacy).clear();
+                document.querySelectorAll('#output td.clicked-highlight').forEach(td => td.classList.remove('clicked-highlight'));
+                updateMarkedCount();
+                showToast(['Cleared all marks.']);
+            });
         }
 
         function showDetails(td) {
