@@ -12,6 +12,9 @@
         .lc-source { display: flex; flex-direction: column; gap: 4px; }
         .lc-source select { margin-top: 8px; padding: 8px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
         .lc-source small { color: #666; }
+        .src-info { display: block; margin-top: 6px; color: #2b8a3e; font-size: 12px; }
+        .src-info.src-empty { color: #e67700; }
+        .src-info.src-override { color: #0056b3; }
         .btn-refresh { background: #6c757d; color: white; padding: 6px 12px; font-size: 12px; align-self: flex-start; margin-top: 6px; }
         textarea { width: 100%; height: 100px; margin-top: 8px; font-family: monospace; font-size: 11px; border: 1px solid #ccc; border-radius: 4px; padding: 8px; box-sizing: border-box; resize: vertical; }
         
@@ -105,20 +108,22 @@
     
     <div class="controls-row">
         <div class="control-group lc-source">
-            <label for="pharmacySelect"><strong>1. Pharmacy</strong><br><small>Carousel locations (lc_f) load automatically from Supabase</small></label>
+            <label for="pharmacySelect"><strong>1. Pharmacy</strong><br><small>Locations (lc_f), picks (it_f) and item stats (item_w) load from Supabase</small></label>
             <select id="pharmacySelect" disabled>
                 <option value="">Loading pharmacies…</option>
             </select>
             <small id="lcInfo" role="status" aria-live="polite">Connecting to Supabase…</small>
-            <button type="button" class="btn btn-refresh" id="refreshLc" onclick="loadLocations()">↻ Reload lc_f</button>
+            <button type="button" class="btn btn-refresh" id="refreshLc" onclick="loadLocations(true)">↻ Reload from Supabase</button>
         </div>
         <div class="control-group">
-            <label><strong>2. Pick History (it_f)</strong><br><small>Item # column</small></label>
-            <textarea id="pickData" placeholder="Paste Item # column here..."></textarea>
+            <label for="pickData"><strong>2. Pick History (it_f)</strong><br><small>From Supabase. Optional: paste an Item # column to use instead.</small></label>
+            <small id="pickInfo" class="src-info" role="status" aria-live="polite">Waiting for pharmacy…</small>
+            <textarea id="pickData" placeholder="Optional override: paste Item # column here..."></textarea>
         </div>
         <div class="control-group">
-            <label><strong>3. Item Statistics (item_w)</strong><br><small>Item # | Method | Demand | Max</small></label>
-            <textarea id="statsData" placeholder="Paste 4 columns here..."></textarea>
+            <label for="statsData"><strong>3. Item Statistics (item_w)</strong><br><small>From Supabase. Optional: paste Item # | Method | Demand | Max to use instead.</small></label>
+            <small id="statsInfo" class="src-info" role="status" aria-live="polite">Waiting for pharmacy…</small>
+            <textarea id="statsData" placeholder="Optional override: paste 4 columns here..."></textarea>
         </div>
     </div>
     
@@ -177,9 +182,11 @@
     <div id="toast">Copied!</div>
 
     <script>
-        // ---- Supabase (lc_f source) ----
-        // Publishable key: safe to ship in the browser. Access is limited by Row Level Security,
-        // which allows read-only SELECT on wms_lc_f.
+        // ---- Supabase ----
+        // Publishable key: safe to ship in the browser. Row Level Security allows read-only
+        // SELECT on wms_lc_f. Picks (wms_it_f) and item stats (dms_item_w) are not readable
+        // directly; they come through the read-only functions carousel_pick_counts and
+        // carousel_item_stats (see supabase/migrations), which return only the columns used here.
         const SUPABASE_URL = 'https://iynuqsbgnshlromwkzfl.supabase.co';
         const SUPABASE_KEY = 'sb_publishable_qYy0w0btGs67ASUw8rIPug_Ken-W5AF';
         const LC_TABLE = 'wms_lc_f';
@@ -193,16 +200,13 @@
         const LOC_PATTERN = /^MC(\d+)\.(\d+)\.(\d+)([A-Z])$/;
 
         let lcRows = []; // carousel (MC*) rows from wms_lc_f, all pharmacies
+        const pharmacyData = {}; // pharmacy -> { picks, period, stats } from Supabase
 
-        async function fetchAllLcRows() {
-            const params = new URLSearchParams({
-                select: 'pharmacy,location,forward_pick_item,description_1,location_status,width',
-                location: 'like.MC*',
-                order: 'pharmacy.asc,location.asc,id.asc'
-            });
+        // GET a PostgREST endpoint, following pages until a short page comes back.
+        async function fetchAllPages(path, params) {
             const rows = [];
             for (let from = 0; ; from += PAGE_SIZE) {
-                const res = await fetch(`${SUPABASE_URL}/rest/v1/${LC_TABLE}?${params}`, {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}?${params}`, {
                     headers: {
                         apikey: SUPABASE_KEY,
                         Range: `${from}-${from + PAGE_SIZE - 1}`
@@ -213,11 +217,93 @@
                 rows.push(...page);
                 if (page.length < PAGE_SIZE) break;
             }
+            return rows;
+        }
+
+        async function fetchAllLcRows() {
+            const rows = await fetchAllPages(LC_TABLE, new URLSearchParams({
+                select: 'pharmacy,location,forward_pick_item,description_1,location_status,width',
+                location: 'like.MC*',
+                order: 'pharmacy.asc,location.asc,id.asc'
+            }));
             // Only carousel locations: they start with 'MC'.
             return rows.filter(r => r.location && r.location.startsWith('MC'));
         }
 
-        async function loadLocations() {
+        function formatPeriod(start, end) {
+            if (!start) return '';
+            const fmt = d => new Date(d).toLocaleDateString();
+            return fmt(start) === fmt(end) ? fmt(start) : `${fmt(start)} – ${fmt(end)}`;
+        }
+
+        // Fetch picks and item stats for one pharmacy (cached until "Reload").
+        async function loadPharmacyData(pharmacy) {
+            if (pharmacyData[pharmacy]) return pharmacyData[pharmacy];
+            const params = new URLSearchParams({ p_pharmacy: pharmacy, order: 'item.asc' });
+            const [pickRows, statRows] = await Promise.all([
+                fetchAllPages('rpc/carousel_pick_counts', params),
+                fetchAllPages('rpc/carousel_item_stats', params)
+            ]);
+            const picks = {};
+            pickRows.forEach(r => { picks[String(r.item).trim()] = Number(r.picks) || 0; });
+            const stats = {};
+            statRows.forEach(r => {
+                const uom = r.uom ? ` ${r.uom}` : '';
+                stats[String(r.item).trim()] = [
+                    `Method: ${r.method ?? '—'}`,
+                    `Demand (30d): ${r.demand_30 ?? '—'}`,
+                    `Demand (180d): ${r.demand_180 ?? '—'}`,
+                    `Min / Max Stock: ${r.min_qty ?? '—'} / ${r.max_qty ?? '—'}${uom}`
+                ];
+            });
+            const period = pickRows.length ? formatPeriod(pickRows[0].period_start, pickRows[0].period_end) : '';
+            const totalPicks = Object.values(picks).reduce((a, b) => a + b, 0);
+            return (pharmacyData[pharmacy] = { picks, stats, period, totalPicks });
+        }
+
+        function showSourceInfo(pharmacy) {
+            const data = pharmacyData[pharmacy];
+            const pickInfo = document.getElementById('pickInfo');
+            const statsInfo = document.getElementById('statsInfo');
+            const pickPasted = document.getElementById('pickData').value.trim() !== '';
+            const statsPasted = document.getElementById('statsData').value.trim() !== '';
+            const set = (el, text, cls) => { el.textContent = text; el.className = 'src-info ' + cls; };
+
+            if (pickPasted) set(pickInfo, 'Using pasted picks (clear the box to use Supabase).', 'src-override');
+            else if (!data) set(pickInfo, 'Loading picks from Supabase…', '');
+            else if (data.totalPicks) set(pickInfo, `Supabase: ${data.totalPicks.toLocaleString()} picks, ${Object.keys(data.picks).length.toLocaleString()} items (${data.period})`, '');
+            else set(pickInfo, `Supabase has no pick history for ${pharmacy}. Paste it below to see heat.`, 'src-empty');
+
+            if (statsPasted) set(statsInfo, 'Using pasted item stats (clear the box to use Supabase).', 'src-override');
+            else if (!data) set(statsInfo, 'Loading item stats from Supabase…', '');
+            else if (Object.keys(data.stats).length) set(statsInfo, `Supabase: stats for ${Object.keys(data.stats).length.toLocaleString()} carousel items`, '');
+            else set(statsInfo, `Supabase has no item stats for ${pharmacy}. Paste them below if needed.`, 'src-empty');
+        }
+
+        // Load data for the selected pharmacy, then draw it (unless the selection changed meanwhile).
+        async function showPharmacy() {
+            const pharmacy = document.getElementById('pharmacySelect').value;
+            if (!pharmacy) return;
+            const status = document.getElementById('status-msg');
+            showSourceInfo(pharmacy);
+            if (!pharmacyData[pharmacy]) status.textContent = `Loading ${pharmacy} picks and item stats…`;
+            try {
+                await loadPharmacyData(pharmacy);
+            } catch (err) {
+                if (document.getElementById('pharmacySelect').value === pharmacy) {
+                    status.textContent = `Could not load picks/item stats for ${pharmacy}: ${err.message}`;
+                    document.getElementById('pickInfo').textContent = 'Supabase load failed. You can paste data below.';
+                    document.getElementById('statsInfo').textContent = 'Supabase load failed. You can paste data below.';
+                }
+                return;
+            }
+            if (document.getElementById('pharmacySelect').value !== pharmacy) return;
+            showSourceInfo(pharmacy);
+            processData();
+        }
+
+        async function loadLocations(reload = false) {
+            if (reload) Object.keys(pharmacyData).forEach(k => delete pharmacyData[k]);
             const select = document.getElementById('pharmacySelect');
             const info = document.getElementById('lcInfo');
             const refresh = document.getElementById('refreshLc');
@@ -238,6 +324,8 @@
 
                 select.disabled = pharmacies.length === 0;
                 info.textContent = `Loaded ${lcRows.length.toLocaleString()} carousel locations at ${new Date().toLocaleTimeString()}.`;
+                refresh.disabled = false;
+                await showPharmacy();
             } catch (err) {
                 info.textContent = 'Could not load lc_f from Supabase: ' + err.message;
             } finally {
@@ -247,11 +335,15 @@
 
         document.addEventListener('DOMContentLoaded', () => {
             const select = document.getElementById('pharmacySelect');
+            // Choosing a pharmacy only changes what is displayed, so it redraws right away.
             select.addEventListener('change', () => {
                 localStorage.setItem(PHARMACY_STORAGE_KEY, select.value);
-                document.getElementById('status-msg').textContent =
-                    `Pharmacy changed to ${select.value}. Paste its pick history and item stats, then click Update Dashboard.`;
+                showPharmacy();
             });
+            ['pickData', 'statsData'].forEach(id => document.getElementById(id).addEventListener('input', () => {
+                const ph = document.getElementById('pharmacySelect').value;
+                if (ph) showSourceInfo(ph);
+            }));
             loadLocations();
         });
 
@@ -354,12 +446,28 @@
                 const pharmacyRows = lcRows.filter(r => r.pharmacy === pharmacy);
                 const pickText = document.getElementById('pickData').value.trim();
                 const statsText = document.getElementById('statsData').value.trim();
-                
-                const itemStats = {};
-                statsText.split('\n').forEach(line => {
-                    const p = line.split('\t');
-                    if(p.length >= 4) itemStats[p[0].trim()] = { method: p[1], demand: p[2], max: p[3] };
-                });
+                const remote = pharmacyData[pharmacy] || { picks: {}, stats: {} };
+                showSourceInfo(pharmacy);
+
+                // Item stats: pasted columns override Supabase. Each entry is a list of tooltip lines.
+                let itemStats = remote.stats;
+                if (statsText) {
+                    itemStats = {};
+                    statsText.split('\n').forEach(line => {
+                        const p = line.split('\t');
+                        if(p.length >= 4) itemStats[p[0].trim()] = [`Method: ${p[1]}`, `Demand: ${p[2]}`, `Max Stock: ${p[3]}`];
+                    });
+                }
+
+                // Picks per item: a pasted Item # column (one line per pick) overrides Supabase.
+                let itemPicks = remote.picks;
+                if (pickText) {
+                    itemPicks = {};
+                    pickText.split('\n').forEach(line => {
+                        const id = line.trim();
+                        if (id) itemPicks[id] = (itemPicks[id] || 0) + 1;
+                    });
+                }
 
                 const masterInfo = {};
                 const itemToLocs = {};
@@ -382,14 +490,12 @@
 
                 const locPicks = {};
                 let maxP = 1;
-                pickText.split('\n').forEach(line => {
-                    const id = line.trim();
-                    if(id && itemToLocs[id]) {
-                        itemToLocs[id].forEach(loc => {
-                            locPicks[loc] = (locPicks[loc] || 0) + 1;
-                            if(locPicks[loc] > maxP) maxP = locPicks[loc];
-                        });
-                    }
+                Object.entries(itemPicks).forEach(([id, n]) => {
+                    if (!n || !itemToLocs[id]) return;
+                    itemToLocs[id].forEach(loc => {
+                        locPicks[loc] = (locPicks[loc] || 0) + n;
+                        if(locPicks[loc] > maxP) maxP = locPicks[loc];
+                    });
                 });
 
                 let html = "";
@@ -447,7 +553,7 @@
                                 let tooltip = `Location: ${loc}\n`;
                                 tooltip += (master && master.isActualItem) ? `Item # ${master.id}\n${master.name}\nPicks: ${picks}` : "Open Location";
                                 if (master && master.widthVal) tooltip += `\nWidth: ${master.widthVal}`;
-                                if (stats) tooltip += `\n---\nMethod: ${stats.method}\nDemand: ${stats.demand}\nMax Stock: ${stats.max}`;
+                                if (stats) tooltip += `\n---\n${stats.join('\n')}`;
 
                                 // Logic for Copy Action: Copy Location if Open, Copy Item # if Assigned
                                 let valToCopy = (master && master.isActualItem) ? master.id : loc;
@@ -468,7 +574,8 @@
                     html += `</tbody></table></div>`;
                 }
                 document.getElementById('output').innerHTML = html;
-                status.textContent = `Showing ${pharmacy}: ${pharmacyRows.length.toLocaleString()} carousel locations`;
+                const pickSource = pickText ? 'pasted picks' : (remote.period ? `Supabase picks ${remote.period}` : 'no pick data');
+                status.textContent = `Showing ${pharmacy}: ${pharmacyRows.length.toLocaleString()} carousel locations, ${pickSource}`;
                 setupCrosshair();
 
                 // ---- Load Balancer ----
