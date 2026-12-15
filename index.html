@@ -188,7 +188,6 @@
                 repeating-linear-gradient(to bottom, transparent 0 3px, var(--bg, #fff) 3px 6px),
                 repeating-linear-gradient(to right, transparent 0 calc(var(--ghost-w) - 1px), rgba(0,0,0,0.5) calc(var(--ghost-w) - 1px) var(--ghost-w));
         }
-        .search-match { --bg: #1864ab; }
 
         .heatmap td.pan-empty { text-align: left; padding-left: 10px; font-size: 11px; }
         .heatmap td.scale-gap { background: repeating-linear-gradient(135deg, #f1f3f5 0 4px, #fff 4px 8px) !important; color: var(--text-muted); font-size: 10px; font-weight: normal; cursor: default; }
@@ -197,7 +196,9 @@
         .clicked-highlight { outline: 4px solid var(--mark) !important; outline-offset: -4px; z-index: 130; }
         .heatmap td:focus-visible { outline: 3px solid #000; outline-offset: -3px; z-index: 140; }
         .heatmap td.clicked-highlight:focus-visible { outline: 4px solid var(--mark) !important; box-shadow: inset 0 0 0 6px #000 !important; }
-        .search-match { background-color: #1864ab !important; color: white !important; z-index: 125; }
+        /* --bg is set on each heat cell; !important lets the highlight color win so a merged cell's dashed
+           ghost lines and its number's backing are drawn in blue too, not the heat color. */
+        .search-match { --bg: #1864ab !important; background-color: #1864ab !important; color: white !important; z-index: 125; }
         .search-current { box-shadow: 0 0 0 3px #fab005, 0 0 14px #1864ab !important; z-index: 135; }
 
         /* ---- Bookmarks list ---- */
