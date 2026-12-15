@@ -120,7 +120,18 @@
         #cellTip .tip-loc { font-family: monospace; font-weight: bold; font-size: 13px; }
         #cellTip .tip-muted { color: var(--text-muted); }
         #cellTip .tip-name { font-weight: bold; font-size: 13px; margin-top: 2px; }
-        #cellTip .tip-demand { font-weight: bold; margin-top: 4px; }
+        /* Demand: label, total, per day; the heat window highlighted. */
+        .demand-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; margin-top: 6px; }
+        .demand-grid .dm { display: flex; flex-direction: column; align-items: center; padding: 3px 6px; border-radius: 4px; }
+        .demand-grid .dm-val { font-size: 14px; font-weight: bold; color: var(--text); }
+        .demand-inline { display: inline-flex; align-items: baseline; gap: 4px; }
+        .demand-inline .dm-title { color: var(--text-muted); margin-right: 2px; }
+        .demand-inline .dm { display: inline-flex; align-items: baseline; gap: 4px; padding: 1px 6px; border-radius: 4px; }
+        .demand-inline .dm-val { font-weight: bold; color: var(--text); }
+        .dm-label, .dm-rate { font-size: 11px; color: var(--text-muted); }
+        .dm-val { font-variant-numeric: tabular-nums; }
+        .dm-on { background: #fff3e0; box-shadow: inset 0 0 0 1px #f0a35e; }
+        .dm-on .dm-label { color: #a14a00; font-weight: bold; }
         #cellTip .tip-note { margin-top: 4px; color: var(--text-muted); font-style: italic; }
         #cellTip .tip-stats { margin-top: 4px; padding-top: 4px; border-top: 1px solid #eee; color: var(--text-muted); }
         #cellTip .tip-error { color: var(--danger); font-weight: bold; }
@@ -570,11 +581,32 @@
         // What the heatmap can be colored by: item_w usage columns (see carousel_item_stats).
         const METRICS = {
             // 60 and 90 days are summed from item_w's 30-day, 31-60 and 61-90 columns.
-            d30:  { key: 'demand_30',  label: '30-day demand',  short: '30d' },
-            d60:  { key: 'demand_60',  label: '60-day demand',  short: '60d' },
-            d90:  { key: 'demand_90',  label: '90-day demand',  short: '90d' },
-            d180: { key: 'demand_180', label: '180-day demand', short: '180d' }
+            d30:  { key: 'demand_30',  label: '30-day demand',  short: '30d', days: 30 },
+            d60:  { key: 'demand_60',  label: '60-day demand',  short: '60d', days: 60 },
+            d90:  { key: 'demand_90',  label: '90-day demand',  short: '90d', days: 90 },
+            d180: { key: 'demand_180', label: '180-day demand', short: '180d', days: 180 }
         };
+        // Demand for each window as label, total and average per day, the heat window marked.
+        // Hover card: a 4-column table. Details bar ('inline'): one row of small groups.
+        function demandBlock(r, inline) {
+            const wrap = document.createElement(inline ? 'span' : 'div');
+            wrap.className = inline ? 'demand-inline' : 'demand-grid';
+            wrap.setAttribute('role', 'group');
+            wrap.setAttribute('aria-label', 'Demand (item_w)');
+            if (inline) { const t = document.createElement('span'); t.className = 'dm-title'; t.textContent = 'Demand'; wrap.append(t); }
+            for (const [id, m] of Object.entries(METRICS)) {
+                const v = r[m.key], perDay = v == null || v === '' ? null : Number(v) / m.days;
+                const box = document.createElement('span');
+                box.className = 'dm' + (id === metric ? ' dm-on' : '');
+                if (id === metric) box.title = 'Heat is colored by this window';
+                const part = (cls, text) => { const e = document.createElement('span'); e.className = cls; e.textContent = text; box.append(e); };
+                part('dm-label', m.short);
+                part('dm-val', qty(v));
+                part('dm-rate', perDay == null ? '' : `${perDay > 0 && perDay < 0.1 ? '<0.1' : qty(perDay < 10 ? Math.round(perDay * 10) / 10 : Math.round(perDay))}/day`);
+                wrap.append(box);
+            }
+            return wrap;
+        }
         const METRIC_KEY = 'carousel.metric';
         let metric = METRICS[localStorage.getItem(METRIC_KEY)] ? localStorage.getItem(METRIC_KEY) : 'd30';
         const metricInfo = () => METRICS[metric];
@@ -1382,7 +1414,7 @@
             if (info.item) {
                 if (info.name) line1.append(el('b', 'shrink', info.name));
                 line1.append(el('span', 'muted', `Item # ${info.item}`));
-                line1.append(el('b', null, r ? `${qty(r[metricInfo().key])} · ${metricInfo().label}` : 'no item_w data'));
+                if (!r) line1.append(el('b', null, 'no item_w data'));
             } else if (!info.error) {
                 line1.append(el('span', 'muted', info.missing ? 'Not in lc_f (no such location)' : 'Open location'));
             }
@@ -1390,12 +1422,12 @@
                 ? `${info.coversLabel} (dividers and bin wall removed)`
                 : `${info.depth} pockets deep (${info.coversLabel}, divider removed)`));
             if (isMarked) line1.append(el('span', 'marked-tag', 'Bookmarked'));
+            if (info.width) (info.item ? line1 : line2).append(el('span', 'muted', `Width ${info.width}`));
             if (r) {
-                line2.append(el('span', null, Object.values(METRICS).map(m => `${m.short} ${qty(r[m.key])}`).join(' · ')),
+                line2.append(demandBlock(r, true),
                              el('span', null, `${r.rtype ?? '—'} · ${r.method ?? '—'}`),
                              el('span', null, `Min / Max: ${qty(r.min_qty)} / ${qty(r.max_qty)}${r.uom ? ` ${r.uom}` : ''}`));
             }
-            if (info.width) line2.append(el('span', null, `Width ${info.width}`));
             const parts = [line1, line2];
 
             const actions = el('span', 'actions');
@@ -1534,8 +1566,7 @@
                 parts.push(d('tip-muted', `Item # ${info.item}`));
                 const r = info.raw;
                 if (r) {
-                    parts.push(d('tip-demand', `${qty(r[metricInfo().key])} · ${metricInfo().label}`));
-                    parts.push(d('tip-muted', Object.entries(METRICS).map(([, m]) => `${m.short} ${qty(r[m.key])}`).join(' · ')));
+                    parts.push(demandBlock(r));
                     const st = d('tip-stats', '');
                     st.append(d(null, `${r.rtype ?? '—'} · ${r.method ?? '—'}`),
                               d(null, `Min / Max: ${qty(r.min_qty)} / ${qty(r.max_qty)}${r.uom ? ` ${r.uom}` : ''}`));
