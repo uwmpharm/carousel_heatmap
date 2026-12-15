@@ -507,8 +507,16 @@
                 location: 'like.MC*',
                 order: 'pharmacy.asc,location.asc,id.asc'
             }));
+            // Imports from Excel/CSV can store text as ="10013" (Excel's "number as text" form); read the value inside.
+            const clean = rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, unwrapExcelText(v)])));
             // Only carousel locations: they start with 'MC'.
-            return rows.filter(r => r.location && r.location.startsWith('MC'));
+            return clean.filter(r => r.location && r.location.startsWith('MC'));
+        }
+
+        function unwrapExcelText(v) {
+            if (typeof v !== 'string') return v;
+            const m = /^\s*="(.*)"\s*$/.exec(v);
+            return m ? m[1].replace(/""/g, '"') : v;
         }
 
         function formatPeriod(start, end) {
@@ -756,7 +764,7 @@
             let skipped = 0, start = null, end = null;
             for (let i = headerIdx + 1; i < grid.length; i++) {
                 const r = grid[i];
-                const item = String(r[col['item']] ?? '').trim();
+                const item = unwrapExcelText(String(r[col['item']] ?? '').trim()).trim();
                 if (!item) continue;                                  // blank / total rows
                 if ('reason' in col && String(r[col['reason']]).trim().toUpperCase() !== 'PICK') { skipped++; continue; }
                 const iso = toIsoTime(r[col['created on']], XLSX);
