@@ -13,7 +13,7 @@
             --warn: #a84b00;          /* 5.7:1 on white */
             --danger: #c92a2a;
             --panel-shadow: 0 2px 8px rgba(0,0,0,0.08);
-            --mark: #ff00ff;          /* "considering for removal" outline */
+            --mark: #ff00ff;          /* bookmark outline */
             --cell-w: 40px;
         }
         body { font-family: -apple-system, system-ui, sans-serif; padding: 20px; background: #f0f2f5; color: var(--text); margin: 0; }
@@ -105,6 +105,14 @@
         .cell-details .muted { color: var(--text-muted); }
         .cell-details .loc { font-weight: bold; font-family: monospace; font-size: 14px; }
         .cell-details .actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
+        #cellTip { inset: auto; margin: 0; position: fixed; max-width: 320px; padding: 8px 10px; border: 1px solid #ced4da; border-radius: 6px;
+            background: #fff; color: var(--text); box-shadow: 0 6px 20px rgba(0,0,0,0.18); font-size: 12px; line-height: 1.45; }
+        #cellTip .tip-loc { font-family: monospace; font-weight: bold; font-size: 13px; }
+        #cellTip .tip-muted { color: var(--text-muted); }
+        #cellTip .tip-item { font-weight: bold; }
+        #cellTip .tip-stats { margin-top: 4px; padding-top: 4px; border-top: 1px solid #eee; color: var(--text-muted); }
+        #cellTip .tip-error { color: var(--danger); font-weight: bold; }
+        #cellTip .tip-mark { color: #8a008a; font-weight: bold; }
         .cell-details .marked-tag { background: #fde7fd; color: #8a008a; border-radius: 10px; padding: 1px 8px; font-weight: bold; font-size: 12px; }
 
         /* ---- Pan plans: each pan seen from above. Bins left to right at their lc_f width;
@@ -150,6 +158,7 @@
                 repeating-linear-gradient(to right, transparent 0 3px, var(--bg, #fff) 3px 6px),
                 repeating-linear-gradient(to bottom, transparent 0 calc(var(--row-h) - 1px), rgba(0,0,0,0.5) calc(var(--row-h) - 1px) var(--row-h));
         }
+        .heatmap td :is(.num) { background: var(--bg, #fff); padding: 0 3px; border-radius: 3px; position: relative; }
         .heatmap td.merged-bins {
             background-image:
                 repeating-linear-gradient(to bottom, transparent 0 3px, var(--bg, #fff) 3px 6px),
@@ -166,7 +175,7 @@
         .search-match { background-color: #1864ab !important; color: white !important; z-index: 125; }
         .search-current { box-shadow: 0 0 0 3px #fab005, 0 0 14px #1864ab !important; z-index: 135; }
 
-        /* ---- Marked-for-removal list ---- */
+        /* ---- Bookmarks list ---- */
         .marked-panel { padding: 0; }
         .marked-panel summary { padding: 12px 20px; cursor: pointer; font-size: 14px; font-weight: bold; }
         .marked-panel[open] summary { border-bottom: 1px solid #eee; }
@@ -346,7 +355,7 @@
     </section>
 
     <details class="panel marked-panel" id="markedPanel">
-        <summary>Marked for removal<span class="count-badge" id="markedSummaryCount">0</span></summary>
+        <summary>Bookmarked<span class="count-badge" id="markedSummaryCount">0</span></summary>
         <div class="marked-body">
             <div class="marked-actions">
                 <button type="button" class="btn btn-secondary btn-small" id="copyMarked">Copy list</button>
@@ -357,7 +366,7 @@
             </div>
             <div class="marked-scroll" role="region" aria-labelledby="markedCaption" tabindex="0">
                 <table class="marked-table" id="markedTable">
-                    <caption id="markedCaption">Marked for removal</caption>
+                    <caption id="markedCaption">Bookmarked</caption>
                     <thead>
                         <tr>
                             <th scope="col" data-key="loc" data-type="text"><button type="button" commandfor="markedTable" command="--sort" aria-description="Sortable">Location <svg class="sort-icon" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1 9 8H1z" fill="currentColor"/></svg></button></th>
@@ -369,7 +378,7 @@
                     </thead>
                     <tbody id="markedBody"></tbody>
                 </table>
-                <p class="marked-empty" id="markedEmpty">Nothing marked yet. Click a cell in the grid to mark it for removal.</p>
+                <p class="marked-empty" id="markedEmpty">No bookmarks yet. Click a pocket to bookmark it.</p>
             </div>
             <div class="visually-hidden" role="status" id="markedStatus"></div>
         </div>
@@ -382,22 +391,25 @@
             <button type="button" class="btn btn-secondary" id="searchPrev">Previous</button>
             <button type="button" class="btn btn-primary" id="searchNext">Find next</button>
             <div id="searchResultLoc" role="status" aria-live="polite"></div>
-            <button type="button" class="link-btn" id="viewMarked">Marked: <b id="toolbarMarkedCount">0</b> · view list</button>
+            <button type="button" class="link-btn" id="viewMarked">Bookmarked: <b id="toolbarMarkedCount">0</b> · view list</button>
         </div>
         <div class="cell-details" id="cellDetails" aria-live="polite">
-            <div class="line muted">Click a cell (or press Enter) to copy it and mark it for removal (purple outline); click again to unmark.</div>
+            <div class="line muted">Click a pocket (or press Enter) to copy it and bookmark it (purple outline); click again to remove the bookmark.</div>
             <div class="line muted">Arrow keys move between cells. Details of the selected cell appear here.</div>
         </div>
     </section>
 
     <div id="output"></div>
     <div id="toast" role="status" aria-live="polite"></div>
+    <!-- Hover card for grid cells: extra detail for pointer users. The same details are in the
+         details bar for keyboard focus and clicks, so it is hidden from assistive tech. -->
+    <div id="cellTip" popover="hint" aria-hidden="true"></div>
 
     <dialog id="clearDialog" aria-labelledby="clearTitle">
-        <h1 id="clearTitle">Clear all marks?</h1>
+        <h1 id="clearTitle">Clear all bookmarks?</h1>
         <p id="clearText"></p>
         <form method="dialog" class="actions">
-            <button class="btn btn-secondary" value="cancel" autofocus>Keep marks</button>
+            <button class="btn btn-secondary" value="cancel" autofocus>Keep bookmarks</button>
             <button class="btn btn-danger" value="clear">Clear all</button>
         </form>
     </dialog>
@@ -908,7 +920,7 @@
         // Heat scale, light yellow -> dark red. Numbers use black or white, whichever contrasts
         // more; every point on this scale reaches at least 4.6:1.
         const HEAT_STOPS = [[255, 243, 191], [255, 192, 120], [250, 82, 82], [201, 42, 42], [125, 20, 20]];
-        // pharmacy -> Set of locations marked for removal. Saved in this browser (location codes only)
+        // pharmacy -> Set of bookmarked locations. Saved in this browser (location codes only)
         // so marks survive a reload; nothing is sent to the server.
         const MARKS_KEY = 'carousel.marked';
         const marked = loadMarks();
@@ -994,7 +1006,7 @@
             renderMarkedList();
         }
 
-        // ---- Marked-for-removal list ----
+        // ---- Bookmarks list ----
         const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
         let markedSort = { key: 'loc', type: 'text', direction: 'ascending' };
 
@@ -1013,7 +1025,7 @@
         function renderMarkedList() {
             const body = document.getElementById('markedBody');
             const rows = markedRows();
-            document.getElementById('markedCaption').textContent = current ? `Marked for removal at ${current.pharmacy}` : 'Marked for removal';
+            document.getElementById('markedCaption').textContent = current ? `Bookmarked at ${current.pharmacy}` : 'Bookmarked';
             document.getElementById('markedEmpty').hidden = rows.length > 0;
             for (const id of ['copyMarked', 'downloadMarked', 'clearMarked']) document.getElementById(id).disabled = rows.length === 0;
 
@@ -1023,9 +1035,9 @@
                 const jump = make('button', 'link-btn loc-link', info.loc);
                 jump.type = 'button'; jump.dataset.action = 'jump';
                 jump.setAttribute('aria-label', `Show ${info.loc} in the grid`);
-                const unmark = make('button', 'btn btn-secondary btn-small', 'Unmark');
+                const unmark = make('button', 'btn btn-secondary btn-small', 'Remove');
                 unmark.type = 'button'; unmark.dataset.action = 'unmark';
-                unmark.setAttribute('aria-label', `Unmark ${info.loc}`);
+                unmark.setAttribute('aria-label', `Remove bookmark ${info.loc}`);
                 const tdLoc = make('td'); tdLoc.dataset.value = info.loc; tdLoc.append(jump);
                 if (info.coversLabel) tdLoc.append(make('span', 'covers', info.coversLabel));
                 const tdItem = make('td', null, info.item || '—'); tdItem.dataset.value = info.item;
@@ -1120,7 +1132,7 @@
                 const rows = markedAsRows();
                 const tsv = rows.map(r => r.map(v => v.replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
                 navigator.clipboard.writeText(tsv).then(
-                    () => showToast([`Copied ${rows.length - 1} marked location${rows.length === 2 ? '' : 's'} (paste into Excel)`]),
+                    () => showToast([`Copied ${rows.length - 1} bookmark${rows.length === 2 ? '' : 's'} (paste into Excel)`]),
                     () => showToast(["Couldn't copy to the clipboard."]));
             });
 
@@ -1129,7 +1141,7 @@
                 const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }); // BOM so Excel reads UTF-8
                 const a = document.createElement('a');
                 a.href = URL.createObjectURL(blob);
-                a.download = `marked-for-removal_${current.pharmacy}_${new Date().toISOString().slice(0, 10)}.csv`;
+                a.download = `bookmarks_${current.pharmacy}_${new Date().toISOString().slice(0, 10)}.csv`;
                 document.body.append(a); a.click(); a.remove();
                 setTimeout(() => URL.revokeObjectURL(a.href), 1000);
             });
@@ -1138,7 +1150,7 @@
             document.getElementById('clearMarked').addEventListener('click', () => {
                 const n = markedSet(current.pharmacy).size;
                 document.getElementById('clearText').textContent =
-                    `This removes the purple outline from all ${n} marked location${n === 1 ? '' : 's'} at ${current.pharmacy}, on this computer. You can't undo this.`;
+                    `This removes all ${n} bookmark${n === 1 ? '' : 's'} at ${current.pharmacy}, on this computer. You can't undo this.`;
                 dialog.returnValue = '';
                 dialog.showModal();
             });
@@ -1149,7 +1161,7 @@
                 markedSet(current.pharmacy).clear();
                 document.querySelectorAll('#output td.clicked-highlight').forEach(td => td.classList.remove('clicked-highlight'));
                 updateMarkedCount();
-                showToast(['Cleared all marks.']);
+                showToast(['Cleared all bookmarks.']);
             });
         }
 
@@ -1176,7 +1188,7 @@
             else if (info.coversLabel) line1.append(el('span', 'merged-tag', info.covers.length > 1 && /Bins/.test(info.coversLabel)
                 ? `${info.coversLabel} (dividers and bin wall removed)`
                 : `${info.depth} pockets deep (${info.coversLabel}, divider removed)`));
-            if (isMarked) line1.append(el('span', 'marked-tag', 'Marked for removal'));
+            if (isMarked) line1.append(el('span', 'marked-tag', 'Bookmarked'));
             if (info.item) line1.append(el('span', 'shrink', info.name));
             if (info.width) line2.append(el('span', null, `Width ${info.width}`));
             (info.stats || []).forEach(s => line2.append(el('span', null, s)));
@@ -1185,7 +1197,7 @@
             const actions = el('span', 'actions');
             if (info.item) actions.append(btn('Copy item #', () => copyText(info.item, 'Item #', info.name)));
             actions.append(btn('Copy location', () => copyText(info.loc, 'Location')));
-            actions.append(btn(isMarked ? 'Unmark' : 'Mark for removal', () => {
+            actions.append(btn(isMarked ? 'Remove bookmark' : 'Bookmark', () => {
                 const cell = document.querySelector(`td[data-loc="${info.loc}"]`);
                 if (cell) toggleMark(cell);
             }));
@@ -1269,7 +1281,74 @@
             moveFocus(td, target);
         }
 
+        // ---- Hover card ----
+        // Shows on hover after a short pause (at once when moving between cells while it is open),
+        // stays open while the pointer is over it, and closes on Escape, scroll or leaving the cell.
+        const tip = { el: null, showTimer: 0, hideTimer: 0, cell: null };
+        function tipContent(info) {
+            const d = (cls, text) => { const e = document.createElement('div'); if (cls) e.className = cls; e.textContent = text; return e; };
+            const where = LOC_PATTERN.exec(info.loc);
+            const parts = [d('tip-loc', info.loc)];
+            if (where) parts.push(d('tip-muted', `Pan ${+where[2]} · Bin ${+where[3]} · Pocket ${where[4]}${where[4] === 'A' ? ' (front)' : ''}${info.width ? ` · Width ${info.width}` : ''}`));
+            if (info.error) parts.push(d('tip-error', info.error));
+            if (info.item) {
+                parts.push(d('tip-item', `Item # ${info.item} · ${info.picks.toLocaleString()} pick${info.picks === 1 ? '' : 's'}`));
+                if (info.name) parts.push(d(null, info.name));
+            } else if (!info.error) {
+                parts.push(d('tip-muted', info.missing ? 'Not in lc_f (no such location)' : 'Open location'));
+            }
+            if (info.coversLabel && !info.error) parts.push(d(null, /Bins/.test(info.coversLabel)
+                ? `${info.coversLabel} (dividers and bin wall removed)` : `${info.depth} pockets deep (${info.coversLabel}, divider removed)`));
+            if (info.stats?.length) { const st = d('tip-stats', ''); info.stats.forEach(line => st.append(d(null, line))); parts.push(st); }
+            if (markedSet(current.pharmacy).has(info.loc)) parts.push(d('tip-mark', 'Bookmarked'));
+            return parts;
+        }
+        function showTip(td) {
+            const info = current?.cells[td.dataset.loc];
+            if (!info) return;
+            const el = tip.el;
+            el.replaceChildren(...tipContent(info));
+            tip.cell = td;
+            if (!el.matches(':popover-open')) el.showPopover();
+            // Below the cell, or above it if there's no room; kept inside the window.
+            const r = td.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, gap = 6;
+            const top = r.bottom + gap + h <= innerHeight ? r.bottom + gap : Math.max(gap, r.top - gap - h);
+            const left = Math.min(Math.max(gap, r.left), innerWidth - w - gap);
+            el.style.top = top + 'px'; el.style.left = left + 'px';
+        }
+        function hideTip() {
+            clearTimeout(tip.showTimer); clearTimeout(tip.hideTimer);
+            tip.cell = null;
+            if (tip.el?.matches(':popover-open')) tip.el.hidePopover();
+        }
+        function setupHoverCard() {
+            tip.el = document.getElementById('cellTip');
+            const out = document.getElementById('output');
+            out.addEventListener('pointerover', e => {
+                if (e.pointerType === 'touch') return;   // touch: tap shows the details bar instead
+                const td = e.target.closest('td[data-loc]');
+                if (!td || td === tip.cell) return;
+                clearTimeout(tip.showTimer); clearTimeout(tip.hideTimer);
+                const open = tip.el.matches(':popover-open');
+                tip.showTimer = setTimeout(() => showTip(td), open ? 0 : 250);
+            });
+            out.addEventListener('pointerout', e => {
+                const to = e.relatedTarget;
+                if (to && (tip.el.contains(to) || to.closest?.('td[data-loc]'))) return;
+                clearTimeout(tip.showTimer);
+                tip.hideTimer = setTimeout(hideTip, 150);
+            });
+            // The pointer may move onto the card itself (WCAG 1.4.13 "hoverable").
+            tip.el.addEventListener('pointerenter', () => clearTimeout(tip.hideTimer));
+            tip.el.addEventListener('pointerleave', e => { if (!e.relatedTarget?.closest?.('td[data-loc]')) tip.hideTimer = setTimeout(hideTip, 150); });
+            document.addEventListener('keydown', e => { if (e.key === 'Escape') hideTip(); });
+            // Scrolling moves the cell away from an open card; a card still waiting to open is placed when it opens.
+            addEventListener('scroll', () => { if (tip.el.matches(':popover-open')) hideTip(); }, { passive: true, capture: true });
+            out.addEventListener('click', () => { if (tip.cell) requestAnimationFrame(() => tip.cell && showTip(tip.cell)); });   // refresh "Bookmarked"
+        }
+
         function setupGridEvents() {
+            setupHoverCard();
             const out = document.getElementById('output');
             out.addEventListener('click', e => {
                 const td = e.target.closest('td[data-loc]');
@@ -1346,7 +1425,7 @@
             if (counts.missing) items.push(item(sw('', 'background:#f8f9fa'), `Not in lc_f (${counts.missing})`));
             if (counts.merged) items.push(item(sw('swatch-merged'), `Merged pocket, divider removed (${counts.merged})`));
             if (counts.err) items.push(item(sw('swatch-error', '', '!'), `Layout error (${counts.err})`));
-            const markItem = item(sw('swatch-mark'), 'Marked for removal: ');
+            const markItem = item(sw('swatch-mark'), 'Bookmarked: ');
             const n = document.createElement('b'); n.id = 'markedCount'; markItem.append(n);
             items.push(markItem);
             legend.replaceChildren(...items);
@@ -1565,6 +1644,7 @@
                             let span = 0;
                             for (let b = seg.startBin; b <= seg.endBin; b++) span += g.binCols[b] || 0;
                             if (seg.span > 1) {
+                                if (content !== '') content = `<span class="num">${content}</span>`;   // keeps the number off the dashed line
                                 cls += crossBin ? ' merged-bins' : ' merged';
                                 if (crossBin) style += `--ghost-w:calc(var(--col-w) * ${g.binCols[seg.startBin]});`;
                                 if (!seg.error) counts.merged++;
@@ -1625,7 +1705,7 @@
                 status.append(sub);
                 const hint = (t) => Object.assign(document.createElement('div'), { className: 'line muted', textContent: t });
                 document.getElementById('cellDetails').replaceChildren(
-                    hint('Click a cell (or press Enter) to copy it and mark it for removal (purple outline); click again to unmark.'),
+                    hint('Click a pocket (or press Enter) to copy it and bookmark it (purple outline); click again to remove the bookmark.'),
                     hint('Arrow keys move between cells. Details of the selected cell appear here.'));
 
                 // ---- Load balance (two-carousel pharmacies only) ----
