@@ -166,6 +166,7 @@
         }
         .search-match { --bg: #1864ab; }
 
+        .heatmap td.pan-empty { text-align: left; padding-left: 10px; font-size: 11px; }
         .heatmap td.scale-gap { background: repeating-linear-gradient(135deg, #f1f3f5 0 4px, #fff 4px 8px) !important; color: var(--text-muted); font-size: 10px; font-weight: normal; cursor: default; }
 
 
@@ -1355,7 +1356,8 @@
             const table = td.closest('table');
             const s = spanOf(td), cols = +table.dataset.cols, rows = table.tBodies[0].rows.length;
             const c = Math.floor((s.c0 + s.c1) / 2), r = Math.floor((s.r0 + s.r1) / 2);
-            const pans = [...td.closest('.carousel').querySelectorAll('table.heatmap')];
+            // Pans with no cells (drawn as one striped block) are skipped.
+            const pans = [...td.closest('.carousel').querySelectorAll('table.heatmap')].filter(t => t.querySelector('td[data-loc]'));
             const panAt = d => pans[pans.indexOf(table) + d];
             let target = null;
             switch (e.key) {
@@ -1690,6 +1692,26 @@
                         const g = geo.shelves[shelf];
                         if (!g.present) {
                             if (!g.doubleOf) pans += `<p class="pan-missing">Pan ${shelf}: no locations in lc_f</p>`;
+                            continue;
+                        }
+                        // A pan with no item assigned anywhere (e.g. all NU, as lc_f records the upper half
+                        // of a double-height pan) is drawn as one plain striped block: nothing to act on.
+                        const prefix = `MC${unit}.${String(shelf).padStart(2, '0')}.`;
+                        const panLocs = Object.keys(masterInfo).filter(l => l.startsWith(prefix));
+                        if (!panLocs.some(l => masterInfo[l].isActualItem)) {
+                            const nu = panLocs.filter(l => masterInfo[l].statusVal === 'NU').length;
+                            const why = nu === panLocs.length ? `all ${panLocs.length} pockets NU` : `${panLocs.length} pockets, none assigned`;
+                            let body = '';
+                            for (let r = 0; r < n; r++) {
+                                body += '<tr>';
+                                if (r === 0) body += `<th class="pan-lbl" rowspan="${n}" scope="rowgroup">${shelf}</th>`;
+                                body += `<th class="slot-lbl" scope="row">${layout.slots[n - 1 - r]}</th>`;
+                                if (r === 0) body += `<td class="scale-gap pan-empty" rowspan="${n}" colspan="${geo.totalCols}" data-col="0" data-span="${geo.totalCols}" data-row="0" data-rows="${n}">No items assigned (${why})</td>`;
+                                body += '</tr>';
+                            }
+                            pans += `<table class="heatmap" data-cols="${geo.totalCols}" aria-label="Carousel ${unit}, pan ${shelf}, no items assigned">`
+                                + `<colgroup><col class="pan-col"><col class="letter-col"><col class="unit-col" span="${geo.totalCols}"></colgroup>`
+                                + `<tbody>${body}</tbody></table>`;
                             continue;
                         }
                         const rowCells = Array.from({ length: n }, () => []);   // per row (0 = back): [col, html]
