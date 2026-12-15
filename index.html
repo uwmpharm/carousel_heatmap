@@ -148,6 +148,7 @@
         .marked-body { padding: 12px 20px 16px; }
         .marked-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
         .marked-actions .spacer { flex: 1; }
+        .marked-note { color: var(--text-muted); font-size: 12px; }
         .btn-danger-outline { background: #fff; color: var(--danger); border: 1px solid var(--danger); }
         .btn:disabled { opacity: 0.5; cursor: not-allowed; }
         /* Fixed height: marking a cell must not change the height of anything above the grid. */
@@ -320,6 +321,7 @@
                 <button type="button" class="btn btn-secondary btn-small" id="copyMarked">Copy list</button>
                 <button type="button" class="btn btn-secondary btn-small" id="downloadMarked">Download CSV</button>
                 <span class="spacer"></span>
+                <small class="marked-note">Saved in this browser on this computer</small>
                 <button type="button" class="btn btn-danger-outline btn-small" id="clearMarked">Clear all…</button>
             </div>
             <div class="marked-scroll" role="region" aria-labelledby="markedCaption" tabindex="0">
@@ -876,7 +878,29 @@
         // Heat scale, light yellow -> dark red. Numbers use black or white, whichever contrasts
         // more; every point on this scale reaches at least 4.6:1.
         const HEAT_STOPS = [[255, 243, 191], [255, 192, 120], [250, 82, 82], [201, 42, 42], [125, 20, 20]];
-        const marked = {};        // pharmacy -> Set of locations marked for removal (kept across redraws)
+        // pharmacy -> Set of locations marked for removal. Saved in this browser (location codes only)
+        // so marks survive a reload; nothing is sent to the server.
+        const MARKS_KEY = 'carousel.marked';
+        const marked = loadMarks();
+
+        function loadMarks() {
+            try {
+                const saved = JSON.parse(localStorage.getItem(MARKS_KEY) || '{}');
+                return Object.fromEntries(Object.entries(saved)
+                    .filter(([, locs]) => Array.isArray(locs))
+                    .map(([ph, locs]) => [ph, new Set(locs.filter(l => typeof l === 'string'))]));
+            } catch { return {}; }
+        }
+
+        function saveMarks() {
+            const data = Object.fromEntries(Object.entries(marked)
+                .filter(([, set]) => set.size)
+                .map(([ph, set]) => [ph, [...set]]));
+            try {
+                if (Object.keys(data).length) localStorage.setItem(MARKS_KEY, JSON.stringify(data));
+                else localStorage.removeItem(MARKS_KEY);
+            } catch { /* storage full or blocked: marks still work for this visit */ }
+        }
         let current = null;       // { pharmacy, cells: { loc: info }, maxP }
         let searchMatches = [], searchIndex = -1, lastQuery = '';
 
@@ -931,6 +955,7 @@
 
         function updateMarkedCount() {
             if (!current) return;
+            saveMarks();
             const n = markedSet(current.pharmacy).size.toLocaleString();
             for (const id of ['markedCount', 'markedSummaryCount', 'toolbarMarkedCount']) {
                 const el = document.getElementById(id);
@@ -945,7 +970,7 @@
 
         function markedRows() {
             if (!current) return [];
-            return [...markedSet(current.pharmacy)].map(loc => current.cells[loc] || { loc, item: '', name: '', picks: 0 });
+            return [...markedSet(current.pharmacy)].map(loc => current.cells[loc] || { loc, item: '', name: 'Not in current location data', picks: 0 });
         }
 
         function renderMarkedList() {
@@ -1075,7 +1100,7 @@
             document.getElementById('clearMarked').addEventListener('click', () => {
                 const n = markedSet(current.pharmacy).size;
                 document.getElementById('clearText').textContent =
-                    `This removes the purple outline from all ${n} marked location${n === 1 ? '' : 's'} at ${current.pharmacy}. You can't undo this.`;
+                    `This removes the purple outline from all ${n} marked location${n === 1 ? '' : 's'} at ${current.pharmacy}, on this computer. You can't undo this.`;
                 dialog.returnValue = '';
                 dialog.showModal();
             });
