@@ -735,18 +735,20 @@
                     'Open it in Excel, choose File → Save As → Excel Workbook (.xlsx), and upload that file.');
             }
             const wb = XLSX.read(bytes, { type: 'array' });
-            const sheet = wb.Sheets[wb.SheetNames[0]];
-            const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
-
             // Find the header row: the first row (of the first 20) with Item and Created On columns.
-            let headerIdx = -1, col = {};
-            for (let i = 0; i < Math.min(grid.length, 20); i++) {
-                const names = grid[i].map(normHeader);
-                if (names.includes('item') && names.includes('created on')) {
-                    headerIdx = i;
-                    names.forEach((n, j) => { if (!(n in col)) col[n] = j; });
-                    break;
+            // Look in every sheet: an HTML export with a title table above the data reads as one sheet per table.
+            let grid = [], headerIdx = -1, col = {};
+            for (const name of wb.SheetNames) {
+                grid = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' });
+                for (let i = 0; i < Math.min(grid.length, 20); i++) {
+                    const names = grid[i].map(normHeader);
+                    if (names.includes('item') && names.includes('created on')) {
+                        headerIdx = i;
+                        names.forEach((n, j) => { if (!(n in col)) col[n] = j; });
+                        break;
+                    }
                 }
+                if (headerIdx >= 0) break;
             }
             if (headerIdx < 0) throw new Error('This doesn\'t look like an it_f export: no "Item" and "Created On" columns found.');
 
