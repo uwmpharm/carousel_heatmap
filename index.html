@@ -107,21 +107,34 @@
         .cell-details .actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
         .cell-details .marked-tag { background: #fde7fd; color: #8a008a; border-radius: 10px; padding: 1px 8px; font-weight: bold; font-size: 12px; }
 
-        /* ---- Heatmap ---- */
+        /* ---- Pan plans: each pan seen from above. Bins left to right at their lc_f width;
+                pockets stacked from the back (top) to the front, pocket A (bottom, window side). ---- */
+        #output { --row-h: 16px; }
+        #output.size-large { --row-h: 24px; }
+        .carousels { display: grid; grid-template-columns: 1fr; gap: 0 20px; }
+        .size-compact .carousels { grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); }
+        .carousel { min-width: 0; }
         .carousel-title { margin: 22px 0 0; font-size: 20px; }
         .carousel-title .sub { font-size: 13px; font-weight: normal; color: var(--text-muted); margin-left: 8px; }
+        .carousel-note { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
         .heatmap-container { background: white; padding: 10px; border-radius: 8px; overflow-x: auto; margin-top: 8px; box-shadow: var(--panel-shadow); }
-        table.heatmap { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: max-content; }
-        .heatmap th, .heatmap td { border: 1px solid #ddd; text-align: center; box-sizing: border-box; width: var(--cell-w); min-width: var(--cell-w); max-width: var(--cell-w); overflow: hidden; white-space: nowrap; padding: 0; }
-        .heatmap td { height: 32px; font-size: 11px; position: relative; scroll-margin-top: 140px; }
-        .dense .heatmap td { height: 22px; font-size: 10px; }
-        .heatmap thead tr:nth-child(1) th { height: 30px; font-size: 12px; }
-        .dense .heatmap thead tr:nth-child(1) th { font-size: 10px; }
-        .heatmap thead tr:nth-child(2) th { font-size: 10px; color: var(--text-muted); font-weight: normal; border-bottom: 2px solid #333; height: 18px; }
-        .heatmap .shelf-lbl { width: 44px; min-width: 44px; max-width: 44px; background-color: #fff !important; position: sticky; left: 0; z-index: 110; font-weight: bold; font-size: 12px; border-right: 2px solid #333 !important; }
-        .heatmap thead th.shelf-lbl { z-index: 120; }
-        .heatmap .bin-divider { border-right: 2px solid #333 !important; }
-        .heatmap .ergo-zone { border-bottom: 4px solid #fab005 !important; background-color: #fff9db !important; }
+        table.heatmap { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+        table.heatmap + table.heatmap { margin-top: 8px; }
+        .heatmap col.pan-col { width: 40px; }
+        .heatmap col.letter-col { width: 16px; }
+        .heatmap col.unit-col { width: var(--col-w); }
+        .heatmap th, .heatmap td { border: 1px solid #ddd; text-align: center; box-sizing: border-box; overflow: hidden; white-space: nowrap; padding: 0; }
+        .heatmap tbody tr { height: var(--row-h); }
+        .heatmap td { height: var(--row-h); font-size: 10px; position: relative; scroll-margin: 150px 20px 40px; }
+        .size-large .heatmap td { font-size: 12px; }
+        .heatmap thead th { height: 14px; font-size: 9px; font-weight: normal; color: var(--text-muted); border-color: transparent; }
+        .heatmap .pan-lbl { background: #fff; position: sticky; left: 0; z-index: 110; font-size: 13px; font-weight: bold; line-height: 1.1; white-space: normal; border-color: transparent; }
+        .heatmap .pan-lbl small { display: block; font-size: 9px; font-weight: normal; color: var(--text-muted); }
+        .heatmap .slot-lbl { background: #fff; position: sticky; left: 40px; z-index: 110; font-size: 9px; font-weight: normal; color: var(--text-muted); border-color: transparent #333 transparent transparent; border-right-width: 2px; }
+        .heatmap .bin-wall { border-right: 2px solid #333 !important; }
+        .heatmap .front { border-bottom: 3px solid #333 !important; }   /* front edge of the pan: the window side */
+        .heatmap td[data-loc]:hover { box-shadow: inset 0 0 0 2px var(--accent); }
+        .pan-missing { margin: 8px 0 0; font-size: 12px; color: var(--text-muted); padding: 6px 10px; background: repeating-linear-gradient(135deg, #f1f3f5 0 4px, #fff 4px 8px); border-radius: 4px; }
 
         .status-open { --bg: #fff; background-color: #ffffff !important; cursor: copy; }
         .status-missing { --bg: #f8f9fa; background-color: #f8f9fa !important; }
@@ -130,30 +143,22 @@
         /* Layout errors: striped red, so they can't be confused with heat (red) or marks (magenta). */
         .status-error { background: repeating-linear-gradient(45deg, #fff 0 4px, #ffc9c9 4px 8px) !important; color: var(--danger) !important; font-weight: bold; box-shadow: inset 0 0 0 2px var(--danger); cursor: copy; }
 
-        /* Merged pocket: one cell spanning the pockets whose dividers were removed (NU).
-           Dashed "ghost" lines show where each removed divider (or bin wall) used to be. */
+        /* Merged pocket: one cell spanning the pockets whose dividers were removed (NU), so a deeper pocket is
+           drawn taller. Dashed "ghost" lines show where each removed divider (or bin wall) used to be. */
         .heatmap td.merged {
-            width: calc(var(--cell-w) * var(--span)); min-width: calc(var(--cell-w) * var(--span)); max-width: calc(var(--cell-w) * var(--span));
+            background-image:
+                repeating-linear-gradient(to right, transparent 0 3px, var(--bg, #fff) 3px 6px),
+                repeating-linear-gradient(to bottom, transparent 0 calc(var(--row-h) - 1px), rgba(0,0,0,0.5) calc(var(--row-h) - 1px) var(--row-h));
+        }
+        .heatmap td.merged-bins {
             background-image:
                 repeating-linear-gradient(to bottom, transparent 0 3px, var(--bg, #fff) 3px 6px),
                 repeating-linear-gradient(to right, transparent 0 calc(var(--ghost-w) - 1px), rgba(0,0,0,0.5) calc(var(--ghost-w) - 1px) var(--ghost-w));
         }
-        .heatmap td.merged-bins { border-top: 2px solid #495057; border-bottom: 2px solid #495057; }
         .search-match { --bg: #1864ab; }
 
-        /* ---- To scale view: column widths come from <col> elements; one column = a fraction of a width unit ---- */
-        .heatmap.scale col.shelf-col { width: 44px; }
-        .heatmap.scale col.unit-col { width: var(--col-w); }
-        .heatmap.scale td, .heatmap.scale td.merged { width: auto; min-width: 0; max-width: none; }
-        .heatmap.scale td { text-overflow: clip; }
-        .heatmap.scale .scale-ruler { height: 26px; font-size: 11px; font-weight: normal; color: var(--text-muted); border-bottom: 2px solid #333;
-            background: repeating-linear-gradient(to right, transparent 0 calc(var(--tick-w) - 1px), #ced4da calc(var(--tick-w) - 1px) var(--tick-w)) bottom / 100% 6px no-repeat, #fff; }
         .heatmap td.scale-gap { background: repeating-linear-gradient(135deg, #f1f3f5 0 4px, #fff 4px 8px) !important; color: var(--text-muted); font-size: 10px; font-weight: normal; cursor: default; }
 
-        .heatmap tbody tr:hover td { box-shadow: inset 0 0 0 999px rgba(0, 123, 255, 0.12); }
-        .heatmap tbody tr:hover .shelf-lbl { background-color: #e7f5ff !important; color: #1864ab; }
-        .col-highlight { box-shadow: inset 0 0 0 999px rgba(0, 123, 255, 0.12) !important; }
-        th.col-highlight { background-color: #e7f5ff !important; color: #1864ab !important; box-shadow: none !important; }
 
         .clicked-highlight { outline: 4px solid var(--mark) !important; outline-offset: -4px; z-index: 130; }
         .heatmap td:focus-visible { outline: 3px solid #000; outline-offset: -3px; z-index: 140; }
@@ -170,7 +175,7 @@
         .marked-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
         .marked-actions .spacer { flex: 1; }
         .marked-note { color: var(--text-muted); font-size: 12px; }
-        .swatch-merged { width: 30px !important; background: #fff linear-gradient(to right, transparent calc(50% - 0.5px), rgba(0,0,0,0.5) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+        .swatch-merged { height: 24px !important; background: #fff linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(0,0,0,0.5) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
         .swatch-error { background: repeating-linear-gradient(45deg, #fff 0 3px, #ffc9c9 3px 6px); color: var(--danger); box-shadow: inset 0 0 0 2px var(--danger); font-weight: bold; font-size: 11px; line-height: 16px; text-align: center; }
         .error-tag { color: var(--danger); }
         .merged-tag { color: #495057; background: #f1f3f5; border-radius: 4px; padding: 0 6px; }
@@ -306,13 +311,11 @@
         <div class="summary">
             <div id="status-msg" role="status" aria-live="polite">Loading…</div>
             <fieldset class="view-toggle" id="viewToggle">
-                <legend>Grid view</legend>
-                <input type="radio" name="density" id="densityFit" value="fit" checked>
-                <label for="densityFit">Fit to screen</label>
-                <input type="radio" name="density" id="densityComfy" value="comfortable">
-                <label for="densityComfy">Comfortable</label>
-                <input type="radio" name="density" id="densityScale" value="scale">
-                <label for="densityScale">To scale</label>
+                <legend>Pan size</legend>
+                <input type="radio" name="density" id="sizeCompact" value="compact" checked>
+                <label for="sizeCompact">Compact</label>
+                <input type="radio" name="density" id="sizeLarge" value="large">
+                <label for="sizeLarge">Large</label>
             </fieldset>
         </div>
         <div class="legend" id="legend"></div>
@@ -901,7 +904,6 @@
 
 
         // ---- Heatmap rendering and interaction ----
-        const ERGO_FIRST_BIN = 3, ERGO_LAST_BIN = 12; // comfort (ergonomic) zone
         const DENSITY_KEY = 'carousel.density';
         // Heat scale, light yellow -> dark red. Numbers use black or white, whichever contrasts
         // more; every point on this scale reaches at least 4.6:1.
@@ -1063,7 +1065,7 @@
         function jumpToCell(loc) {
             const td = document.querySelector(`#output td[data-loc="${current?.coveredBy[loc] || loc}"]`);
             if (!td) return;
-            const prev = td.closest('table').querySelector('td[tabindex="0"]');
+            const prev = td.closest('.carousel').querySelector('td[tabindex="0"]');
             if (prev && prev !== td) { prev.tabIndex = -1; td.tabIndex = 0; }
             td.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
             td.focus({ preventScroll: true });
@@ -1162,6 +1164,8 @@
             // Line 1: what is in the slot. Line 2: replenishment stats.
             const line1 = el('div', 'line'), line2 = el('div', 'line muted');
             line1.append(el('span', 'loc', info.loc));
+            const where = LOC_PATTERN.exec(info.loc);
+            if (where) line1.append(el('span', 'muted', `Pan ${+where[2]} · Bin ${+where[3]} · Pocket ${where[4]}${where[4] === 'A' ? ' (front)' : ''}`));
             if (info.item) {
                 line1.append(el('span', null, `Item # ${info.item}`),
                              el('b', null, `${info.picks.toLocaleString()} pick${info.picks === 1 ? '' : 's'}`));
@@ -1211,51 +1215,32 @@
             document.getElementById('loadBalancer').style.display = 'none';
         }
 
-        // ---- Grid size ----
+        // ---- Pan size: Compact puts carousels side by side when there is room; Large gives each the full width ----
         function applyDensity() {
-            const fit = !document.getElementById('densityComfy').checked;
+            const large = document.getElementById('sizeLarge').checked;
             const out = document.getElementById('output');
-            out.classList.toggle('dense', fit);
-            out.querySelectorAll('table.heatmap').forEach(table => {
-                const cols = parseInt(table.dataset.cols, 10);
-                if (table.classList.contains('scale')) {
-                    // Fill the width, but keep the smallest pocket at least 12px (scrolls sideways if needed).
-                    const avail = table.parentElement.clientWidth - 20 - 44 - 2;
-                    const colW = Math.max(avail / cols, 12 / (parseInt(table.dataset.minPocket, 10) || 1));
-                    table.style.setProperty('--col-w', colW + 'px');
-                    table.style.width = (44 + colW * cols) + 'px';
-                    return;
-                }
-                let w = 40;
-                if (fit) {
-                    const container = table.parentElement;
-                    const avail = container.clientWidth - 20 - 44 - 2; // padding, shelf column, borders
-                    const digits = String(current?.maxP || 1).length;
-                    const minW = Math.max(16, digits * 6 + 4);
-                    w = Math.max(minW, Math.min(40, Math.floor(avail / cols)));
-                }
-                table.style.setProperty('--cell-w', w + 'px');
-                table.style.setProperty('--col-w', w + 'px');
+            out.classList.toggle('size-large', large);
+            out.classList.toggle('size-compact', !large);
+            out.querySelectorAll('.carousel').forEach(c => {
+                const cols = +c.dataset.cols;
+                const avail = c.querySelector('.heatmap-container').clientWidth - 20 - 56 - 2;   // padding, label columns, borders
+                // Fill the width, but keep the narrowest bin at least 22px wide (scrolls sideways if needed).
+                const colW = Math.max(avail / cols, 22 / (+c.dataset.minBin || 1));
+                c.style.setProperty('--col-w', colW + 'px');
+                c.querySelectorAll('table.heatmap').forEach(t => { t.style.width = (56 + colW * cols) + 'px'; });
             });
         }
 
-        // ---- Keyboard: one tab stop per carousel, arrow keys move between cells ----
-        // Cells can span columns (merged pockets), so find cells by grid column, not cellIndex.
-        // In the to-scale view a column may land on a gap; then take the nearest location cell in that row.
-        function cellAt(table, r, col) {
-            const row = table.tBodies[0].rows[r];
-            if (!row) return null;
-            const cells = [...row.cells].filter(td => td.dataset.loc);
-            const hit = cells.find(td => +td.dataset.col <= col && col < +td.dataset.col + +td.dataset.span);
-            if (hit) return hit;
-            const dist = td => Math.min(Math.abs(+td.dataset.col - col), Math.abs(+td.dataset.col + +td.dataset.span - 1 - col));
-            return cells.sort((a, b) => dist(a) - dist(b))[0] || null;
+        // ---- Keyboard: one tab stop per carousel; arrow keys move to the pocket physically next to this one ----
+        // Up from the back row goes to the pan above on the page; down from the front row to the pan below.
+        const spanOf = td => ({ r0: +td.dataset.row, r1: +td.dataset.row + +td.dataset.rows - 1, c0: +td.dataset.col, c1: +td.dataset.col + +td.dataset.span - 1 });
+        function cellAt(table, r, c) {
+            return [...table.querySelectorAll('td[data-loc]')].find(td => { const s = spanOf(td); return s.r0 <= r && r <= s.r1 && s.c0 <= c && c <= s.c1; }) || null;
         }
-        const centerCol = td => +td.dataset.col + Math.floor((+td.dataset.span - 1) / 2);
-        function sibling(td, dir) {
-            let n = dir < 0 ? td.previousElementSibling : td.nextElementSibling;
-            while (n && !n.dataset.loc) n = dir < 0 ? n.previousElementSibling : n.nextElementSibling;
-            return n;
+        function nearestInRow(table, r, c) {
+            const cells = [...table.querySelectorAll('td[data-loc]')].filter(td => { const s = spanOf(td); return s.r0 <= r && r <= s.r1; });
+            const dist = td => { const s = spanOf(td); return c < s.c0 ? s.c0 - c : c > s.c1 ? c - s.c1 : 0; };
+            return cells.sort((a, b) => dist(a) - dist(b))[0] || null;
         }
         function moveFocus(from, to) {
             if (!to || !to.dataset.loc) return;
@@ -1265,18 +1250,18 @@
             const td = e.target.closest('td[data-loc]');
             if (!td) return;
             const table = td.closest('table');
-            const r = td.parentElement.sectionRowIndex, c = centerCol(td);
-            const rows = table.tBodies[0].rows.length, cols = +table.dataset.cols;
-            // Up/down skip shelves with no locations at all.
-            const vertical = dir => { for (let i = r + dir; i >= 0 && i < rows; i += dir) { const t = cellAt(table, i, c); if (t) return t; } return null; };
+            const s = spanOf(td), cols = +table.dataset.cols, rows = table.tBodies[0].rows.length;
+            const c = Math.floor((s.c0 + s.c1) / 2), r = Math.floor((s.r0 + s.r1) / 2);
+            const pans = [...td.closest('.carousel').querySelectorAll('table.heatmap')];
+            const panAt = d => pans[pans.indexOf(table) + d];
             let target = null;
             switch (e.key) {
-                case 'ArrowLeft': target = sibling(td, -1); break;
-                case 'ArrowRight': target = sibling(td, 1); break;
-                case 'ArrowUp': target = vertical(-1); break;
-                case 'ArrowDown': target = vertical(1); break;
-                case 'Home': target = cellAt(table, r, 1); break;
-                case 'End': target = cellAt(table, r, cols); break;
+                case 'ArrowLeft': for (let x = s.c0 - 1; x >= 1 && !target; x--) target = cellAt(table, r, x); break;
+                case 'ArrowRight': for (let x = s.c1 + 1; x <= cols && !target; x++) target = cellAt(table, r, x); break;
+                case 'ArrowUp': target = s.r0 > 0 ? nearestInRow(table, s.r0 - 1, c) : panAt(-1) && nearestInRow(panAt(-1), panAt(-1).tBodies[0].rows.length - 1, c); break;
+                case 'ArrowDown': target = s.r1 < rows - 1 ? nearestInRow(table, s.r1 + 1, c) : panAt(1) && nearestInRow(panAt(1), 0, c); break;
+                case 'Home': target = nearestInRow(table, r, 1); break;
+                case 'End': target = nearestInRow(table, r, cols); break;
                 case 'Enter': case ' ': e.preventDefault(); activateCell(td); return;
                 default: return;
             }
@@ -1289,7 +1274,7 @@
             out.addEventListener('click', e => {
                 const td = e.target.closest('td[data-loc]');
                 if (!td) return;
-                const prev = td.closest('table').querySelector('td[tabindex="0"]');
+                const prev = td.closest('.carousel').querySelector('td[tabindex="0"]');
                 if (prev && prev !== td) { prev.tabIndex = -1; td.tabIndex = 0; }
                 activateCell(td);
             });
@@ -1297,41 +1282,12 @@
             // Keyboard focus shows details right away; for mouse clicks, activateCell does it after the click.
             out.addEventListener('focusin', e => { const td = e.target.closest('td[data-loc]'); if (td && td.matches(':focus-visible')) showDetails(td); });
 
-            // Crosshair: highlight the hovered cell's column and bin.
-            out.addEventListener('mouseover', e => {
-                const cell = e.target.closest('td, th');
-                if (!cell || !cell.closest('table.heatmap')) return;
-                const table = cell.closest('table');
-                const row = cell.parentElement;
-                // Grid columns this cell covers (1-based; a merged pocket covers several).
-                let from, to;
-                if (cell.dataset.col) { from = +cell.dataset.col; to = from + +cell.dataset.span - 1; }
-                else if (row.parentElement.tagName === 'THEAD' && row.rowIndex === 1) from = to = cell.cellIndex + 1;
-                else return;
-                if (!table.classList.contains('scale')) {
-                    const slotCount = parseInt(table.dataset.slots, 10) || 5;
-                    for (let b = Math.ceil(from / slotCount); b <= Math.ceil(to / slotCount); b++) table.rows[0].cells[b]?.classList.add('col-highlight');
-                    for (let c = from; c <= to; c++) table.rows[1].cells[c - 1]?.classList.add('col-highlight');
-                }
-                for (const r of table.tBodies[0].rows) for (const td of r.cells) {
-                    if (!td.dataset.col) continue;
-                    const a = +td.dataset.col, z = a + +td.dataset.span - 1;
-                    if (a <= to && z >= from) td.classList.add('col-highlight');
-                }
-            });
-            out.addEventListener('mouseout', () => {
-                out.querySelectorAll('.col-highlight').forEach(el => el.classList.remove('col-highlight'));
-            });
 
             document.querySelectorAll('input[name=density]').forEach(r => r.addEventListener('change', () => {
                 localStorage.setItem(DENSITY_KEY, r.value);
-                // The to-scale view is laid out differently, so switching in or out of it redraws the grid.
-                const drawnToScale = !!document.querySelector('#output table.heatmap.scale');
-                if (current && drawnToScale !== (r.value === 'scale')) processData(); else applyDensity();
+                applyDensity();
             }));
-            const savedView = localStorage.getItem(DENSITY_KEY);
-            if (savedView === 'comfortable') document.getElementById('densityComfy').checked = true;
-            if (savedView === 'scale') document.getElementById('densityScale').checked = true;
+            if (localStorage.getItem(DENSITY_KEY) === 'large') document.getElementById('sizeLarge').checked = true;
             let resizeTimer;
             window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(applyDensity, 150); });
 
@@ -1385,8 +1341,7 @@
             const items = [
                 scale,
                 item(sw('', 'background:#e7f5ff;color:#1864ab;font-weight:bold', '0'), 'Assigned, no picks'),
-                item(sw('', 'background:#fff'), 'Open (no item)'),
-                item(sw('swatch-zone'), `Comfort zone (bins ${ERGO_FIRST_BIN}–${ERGO_LAST_BIN})`)
+                item(sw('', 'background:#fff'), 'Open (no item)')
             ];
             if (counts.missing) items.push(item(sw('', 'background:#f8f9fa'), `Not in lc_f (${counts.missing})`));
             if (counts.merged) items.push(item(sw('swatch-merged'), `Merged pocket, divider removed (${counts.merged})`));
@@ -1420,7 +1375,8 @@
                     if (isNU(m)) {
                         if (i > 0 && prev) { extend(prev, b, loc); continue; }
                         // i === 0: whole-bin merge with the bin to the left?
-                        if (prev && !prev.error && prev.startIdx === 0 && masterInfo[prev.loc]) { prev.crossBin = true; extend(prev, b, loc); continue; }
+                        const restOfBinEmpty = slots.slice(1).every(s2 => { const m2 = masterInfo[locOf(b, s2)]; return !m2 || isNU(m2); });
+                        if (prev && !prev.error && prev.startIdx === 0 && masterInfo[prev.loc] && restOfBinEmpty) { prev.crossBin = true; extend(prev, b, loc); continue; }
                         start(`Pocket ${slots[0]} is NU but there is no full-depth pocket in front of it`);
                         continue;
                     }
@@ -1442,15 +1398,15 @@
             return segs;
         }
 
-        // ---- To scale view geometry ----
-        // Each bin's lc_f width is the width of the whole bin; its pockets (front to back) split it evenly.
-        // The table has one column per 1/F of a width unit, with F the smallest whole number that makes
-        // every pocket a whole number of columns. Every shelf is drawn as wide as the widest shelf.
-        function scaleGeometry(unit, layout, masterInfo) {
-            const n = layout.slots.length;
+        // ---- Pan geometry ----
+        // A pan is drawn as wide as the widest pan in its carousel. Each bin is as wide as its lc_f width.
+        // Table columns are 1/F of a width unit, with F the smallest whole number that makes every bin a
+        // whole number of columns. Space no bin covers (a missing bin number, or the end of a short pan)
+        // becomes a gap. A pan number with no rows right after a pan that has rows belongs to a double-height pan.
+        function panGeometry(unit, layout, masterInfo) {
             const shelves = {};
-            let full = 0;
             const widths = new Set();
+            let full = 0;
             for (let shelf = 1; shelf <= layout.shelves; shelf++) {
                 const bins = {};
                 for (let b = 1; b <= layout.bins; b++) {
@@ -1465,19 +1421,20 @@
                 }
                 const total = Object.values(bins).reduce((a, w) => a + w, 0);
                 full = Math.max(full, total);
-                shelves[shelf] = { bins, total };
+                shelves[shelf] = { bins, total, present: total > 0 };
             }
             let F = 1;
-            while (F < 60 && ![...widths].every(w => Math.abs(w * F / n - Math.round(w * F / n)) < 1e-6)) F++;
-            const pocketCols = w => Math.max(1, Math.round(w * F / n));
+            while (F < 60 && ![...widths].every(w => Math.abs(w * F - Math.round(w * F)) < 1e-6)) F++;
             const totalCols = Math.max(1, Math.round(full * F));
-            let minPocket = Infinity;
-            for (const [shelf, info] of Object.entries(shelves)) {
+            let minBinCols = Infinity;
+            for (let shelf = 1; shelf <= layout.shelves; shelf++) {
+                const info = shelves[shelf];
+                info.doubleOf = !info.present && shelves[shelf - 1]?.present ? shelf - 1 : null;
+                if (info.doubleOf) shelves[shelf - 1].double = shelf;
                 const present = Object.keys(info.bins).map(Number);
                 const binCols = {}, binStart = {}, gaps = [];
-                present.forEach(b => { binCols[b] = pocketCols(info.bins[b]) * n; minPocket = Math.min(minPocket, pocketCols(info.bins[b])); });
-                const used = present.reduce((a, b) => a + binCols[b], 0);
-                let shortfall = totalCols - used;
+                present.forEach(b => { binCols[b] = Math.max(1, Math.round(info.bins[b] * F)); minBinCols = Math.min(minBinCols, binCols[b]); });
+                let shortfall = totalCols - present.reduce((a, b) => a + binCols[b], 0);
                 const maxBin = present.length ? Math.max(...present) : 0;
                 const missing = [];
                 for (let b = 1; b <= maxBin; b++) if (!(b in binCols)) missing.push(b);
@@ -1491,10 +1448,10 @@
                     if (b in binCols) { binStart[b] = col; col += binCols[b]; }
                     else if (gapCols[b]) { gaps.push({ col, span: gapCols[b], bin: b, width: gapCols[b] / F }); col += gapCols[b]; }
                 }
-                if (shortfall > 0) gaps.push({ col, span: shortfall, bin: null, width: shortfall / F, empty: !present.length });
+                if (shortfall > 0 && present.length) gaps.push({ col, span: shortfall, bin: null, width: shortfall / F });
                 Object.assign(info, { binCols, binStart, gaps });
             }
-            return { shelves, F, full, totalCols, n, pocketCols: b => b, minPocket: isFinite(minPocket) ? minPocket : 1 };
+            return { shelves, F, full, totalCols, minBinCols: isFinite(minBinCols) ? minBinCols : 1 };
         }
 
         function processData() {
@@ -1561,29 +1518,31 @@
                 const marks = markedSet(pharmacy);
                 const counts = { merged: 0, err: 0, missing: 0 };
                 const unitTotals = {};
-                const scaleView = document.getElementById('densityScale').checked;
-                let html = '';
+                const n = layout.slots.length;
+                let html = '<div class="carousels">';
                 for (const unit of layout.units) {
-                    let unitPicks = 0, zonePicks = 0, firstFocusable = true;
-                    let body = '';
-                    const geo = scaleView ? scaleGeometry(unit, layout, masterInfo) : null;
+                    const geo = panGeometry(unit, layout, masterInfo);
+                    let unitPicks = 0, firstFocusable = true, pans = '';
+                    // Pan 23 at the top, pan 1 at the bottom.
                     for (let shelf = layout.shelves; shelf >= 1; shelf--) {
-                        body += `<tr><th scope="row" class="shelf-lbl">${shelf}</th>`;
-                        const rowCells = [];   // [col, html], sorted by col before output (gaps interleave in to-scale view)
-                        const g = geo?.shelves[shelf];
-                        if (g) for (const gap of g.gaps) {
-                            const what = gap.empty ? `Shelf ${shelf}: no locations in lc_f` : gap.bin ? `Bin ${gap.bin}: not in lc_f` : 'Space not covered by any bin in lc_f';
-                            const label = `${what} (${+gap.width.toFixed(2)} wide)`;
-                            rowCells.push([gap.col, `<td class="scale-gap${gap.col + gap.span - 1 < geo.totalCols ? ' bin-divider' : ''}" colspan="${gap.span}" data-col="${gap.col}" data-span="${gap.span}" title="${escapeAttr(label)}">${gap.span / geo.totalCols > 0.08 ? escapeAttr(gap.empty ? 'No locations in lc_f' : 'not in lc_f') : ''}</td>`]);
+                        const g = geo.shelves[shelf];
+                        if (!g.present) {
+                            if (!g.doubleOf) pans += `<p class="pan-missing">Pan ${shelf}: no locations in lc_f</p>`;
+                            continue;
+                        }
+                        const rowCells = Array.from({ length: n }, () => []);   // per row (0 = back): [col, html]
+                        let panPicks = 0;
+                        for (const gap of g.gaps) {
+                            const label = `${gap.bin ? `Bin ${gap.bin}: not in lc_f` : 'Space not covered by any bin in lc_f'} (${+gap.width.toFixed(2)} wide)`;
+                            rowCells[0].push([gap.col, `<td class="scale-gap bin-wall front" rowspan="${n}" colspan="${gap.span}" data-col="${gap.col}" data-span="${gap.span}" data-row="0" data-rows="${n}" title="${escapeAttr(label)}"></td>`]);
                         }
                         for (const seg of buildShelfSegments(unit, shelf, layout, masterInfo)) {
-                            if (g && !(seg.startBin in g.binCols)) continue;   // whole bin absent: drawn as a gap
+                            if (!(seg.startBin in g.binCols)) continue;   // whole bin absent: drawn as a gap
                             const loc = seg.loc, master = masterInfo[loc];
                             const picks = locPicks[loc] || 0;
                             const assigned = !!(master && master.isActualItem);
                             const stats = assigned ? itemStats[master.id] : null;
                             let cls = '', style = '', content = '';
-
                             if (seg.error) {
                                 cls = 'status-error'; content = '!'; counts.err++;
                             } else if (!master) {
@@ -1593,26 +1552,26 @@
                             } else if (picks > 0) {
                                 const c = heatColor(picks / maxP);
                                 cls = 'status-heat'; style = `background-color:${c.bg};color:${c.fg};--bg:${c.bg};`; content = picks;
-                                unitPicks += picks;
-                                if (seg.endBin >= ERGO_FIRST_BIN && seg.startBin <= ERGO_LAST_BIN) zonePicks += picks;
+                                panPicks += picks;
                             } else {
                                 cls = 'status-assigned-idle'; content = '0';
                             }
-                            // Where the cell sits, in table columns.
-                            let col = seg.col, span = seg.span, ghost = seg.endBin > seg.startBin ? layout.slots.length : 1;
-                            if (g) {
-                                const pc = b => g.binCols[b] / layout.slots.length;
-                                col = g.binStart[seg.startBin] + (seg.col - 1) % layout.slots.length * pc(seg.startBin);
-                                span = seg.covers.reduce((a, c) => a + (pc(parseInt(c.slice(-3, -1), 10)) || 0), 0);
-                                ghost = seg.endBin > seg.startBin ? g.binCols[seg.startBin] : pc(seg.startBin);
-                            }
+                            // Position: bins left to right; pockets from the back (row 0) to the front (row n-1).
+                            const crossBin = seg.endBin > seg.startBin;
+                            const slotIdx = l => layout.slots.indexOf(l.slice(-1));
+                            const i0 = seg.startIdx, i1 = crossBin ? n - 1 : Math.max(...seg.covers.map(slotIdx));
+                            const row = n - 1 - i1, rows = i1 - i0 + 1;
+                            const col = g.binStart[seg.startBin];
+                            let span = 0;
+                            for (let b = seg.startBin; b <= seg.endBin; b++) span += g.binCols[b] || 0;
                             if (seg.span > 1) {
-                                cls += seg.endBin > seg.startBin ? ' merged merged-bins' : ' merged';
-                                style += `--span:${seg.span};--ghost-w:calc(var(--col-w) * ${ghost});`;
+                                cls += crossBin ? ' merged-bins' : ' merged';
+                                if (crossBin) style += `--ghost-w:calc(var(--col-w) * ${g.binCols[seg.startBin]});`;
                                 if (!seg.error) counts.merged++;
                             }
+                            cls += ' bin-wall';
+                            if (i0 === 0) cls += ' front';
                             if (marks.has(loc)) cls += ' clicked-highlight';
-                            if (seg.endsBin && seg.endBin < layout.bins) cls += ' bin-divider';
 
                             current.cells[loc] = {
                                 loc, picks, status: master?.statusVal || '', error: seg.error || '',
@@ -1623,38 +1582,35 @@
                             for (const c of seg.covers.slice(1)) current.coveredBy[c] = loc;
                             const search = assigned ? ` data-search="${escapeAttr(`${master.id} ${master.name}`.toLowerCase())}"` : '';
                             const tab = firstFocusable ? 0 : -1; firstFocusable = false;
-                            rowCells.push([col, `<td class="${cls.trim()}"${style ? ` style="${style}"` : ''}${span > 1 ? ` colspan="${span}"` : ''} data-col="${col}" data-span="${span}" data-loc="${loc}"${search} tabindex="${tab}">${content}</td>`]);
+                            const sp = (span > 1 ? ` colspan="${span}"` : '') + (rows > 1 ? ` rowspan="${rows}"` : '');
+                            rowCells[row].push([col, `<td class="${cls.trim()}"${style ? ` style="${style}"` : ''}${sp} data-col="${col}" data-span="${span}" data-row="${row}" data-rows="${rows}" data-loc="${loc}"${search} tabindex="${tab}">${content}</td>`]);
                         }
-                        rowCells.sort((a, b) => a[0] - b[0]);
-                        body += rowCells.map(c => c[1]).join('');
-                        body += '</tr>';
+                        unitPicks += panPicks;
+
+                        // Bin numbers along the top.
+                        let head = '<tr><th colspan="2"></th>';
+                        const heads = [...Object.keys(g.binStart).map(b => [g.binStart[b], g.binCols[b], b]), ...g.gaps.map(x => [x.col, x.span, ''])].sort((a, b) => a[0] - b[0]);
+                        for (const [, span, label] of heads) head += `<th colspan="${span}" scope="col">${label}</th>`;
+                        head += '</tr>';
+                        const dbl = g.double ? `<small>double height (${shelf}–${g.double})</small>` : '';
+                        let body = '';
+                        for (let r = 0; r < n; r++) {
+                            body += '<tr>';
+                            if (r === 0) body += `<th class="pan-lbl" rowspan="${n}" scope="rowgroup">${shelf}${dbl}<small>${panPicks.toLocaleString()}</small></th>`;
+                            body += `<th class="slot-lbl" scope="row">${layout.slots[n - 1 - r]}</th>`;
+                            body += rowCells[r].sort((a, b) => a[0] - b[0]).map(c => c[1]).join('') + '</tr>';
+                        }
+                        pans += `<table class="heatmap" data-cols="${geo.totalCols}" aria-label="Carousel ${unit}, pan ${shelf}${g.double ? ' (double height)' : ''}, ${panPicks} picks">`
+                            + `<colgroup><col class="pan-col"><col class="letter-col"><col class="unit-col" span="${geo.totalCols}"></colgroup>`
+                            + `<thead>${head}</thead><tbody>${body}</tbody></table>`;
                     }
                     unitTotals[unit] = unitPicks;
-                    const zonePct = unitPicks ? Math.round(zonePicks / unitPicks * 100) : null;
-                    const sub = unitPicks
-                        ? `${unitPicks.toLocaleString()} picks · ${zonePct}% in comfort zone`
-                        : 'no picks';
-                    html += `<h2 class="carousel-title">${escapeAttr(pharmacy)} — Carousel ${unit}<span class="sub">${sub}</span></h2>`;
-                    if (geo) {
-                        const tick = Math.min(...[...new Set(Object.values(geo.shelves).flatMap(sh => Object.values(sh.bins)))]) || 6;
-                        html += `<div class="heatmap-container"><table class="heatmap scale" data-slots="${layout.slots.length}" data-cols="${geo.totalCols}" data-min-pocket="${geo.minPocket}" style="--tick-w:calc(var(--col-w) * ${tick * geo.F})" aria-label="${escapeAttr(pharmacy)} carousel ${unit}, drawn to scale">`;
-                        html += `<colgroup><col class="shelf-col"><col class="unit-col" span="${geo.totalCols}"></colgroup><thead>`;
-                        html += `<tr><th class="shelf-lbl" scope="col">Shelf</th><th class="scale-ruler" colspan="${geo.totalCols}" scope="col">Drawn to scale · full shelf = ${+geo.full.toFixed(2)} wide · ticks every ${+tick.toFixed(2)}</th></tr>`;
-                        html += `</thead><tbody>${body}</tbody></table></div>`;
-                        continue;
-                    }
-                    html += `<div class="heatmap-container"><table class="heatmap" data-slots="${layout.slots.length}" data-cols="${cols}" aria-label="${escapeAttr(pharmacy)} carousel ${unit}"><thead>`;
-                    html += `<tr><th class="shelf-lbl" rowspan="2" scope="col">Shelf</th>`;
-                    for (let b = 1; b <= layout.bins; b++) {
-                        const ergo = (b >= ERGO_FIRST_BIN && b <= ERGO_LAST_BIN) ? 'ergo-zone' : '';
-                        html += `<th colspan="${layout.slots.length}" scope="colgroup" class="${ergo} ${b < layout.bins ? 'bin-divider' : ''}">Bin ${b}</th>`;
-                    }
-                    html += `</tr><tr>`;
-                    for (let b = 1; b <= layout.bins; b++) {
-                        for (const s of layout.slots) html += `<th scope="col" class="${s === lastSlot && b < layout.bins ? 'bin-divider' : ''}">${s}</th>`;
-                    }
-                    html += `</tr></thead><tbody>${body}</tbody></table></div>`;
+                    html += `<section class="carousel" data-cols="${geo.totalCols}" data-min-bin="${geo.minBinCols}">`
+                        + `<h2 class="carousel-title">${escapeAttr(pharmacy)} — Carousel ${unit}<span class="sub">${unitPicks ? unitPicks.toLocaleString() + ' picks' : 'no picks'}</span></h2>`
+                        + `<p class="carousel-note">Each pan seen from above: back at the top, front (pocket A, window side) at the bottom. Pan ${layout.shelves} is at the top and pan 1 at the bottom; they are next to each other on the loop.</p>`
+                        + `<div class="heatmap-container">${pans}</div></section>`;
                 }
+                html += '</div>';
                 document.getElementById('output').innerHTML = html;
                 clearSearch();
                 applyDensity();
