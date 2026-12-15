@@ -119,7 +119,9 @@
             background: #fff; color: var(--text); box-shadow: 0 6px 20px rgba(0,0,0,0.18); font-size: 12px; line-height: 1.45; }
         #cellTip .tip-loc { font-family: monospace; font-weight: bold; font-size: 13px; }
         #cellTip .tip-muted { color: var(--text-muted); }
-        #cellTip .tip-item { font-weight: bold; }
+        #cellTip .tip-name { font-weight: bold; font-size: 13px; margin-top: 2px; }
+        #cellTip .tip-demand { font-weight: bold; margin-top: 4px; }
+        #cellTip .tip-note { margin-top: 4px; color: var(--text-muted); font-style: italic; }
         #cellTip .tip-stats { margin-top: 4px; padding-top: 4px; border-top: 1px solid #eee; color: var(--text-muted); }
         #cellTip .tip-error { color: var(--danger); font-weight: bold; }
         #cellTip .tip-mark { color: #8a008a; font-weight: bold; }
@@ -1512,27 +1514,29 @@
         // Shows on hover after a short pause (at once when moving between cells while it is open),
         // stays open while the pointer is over it, and closes on Escape, scroll or leaving the cell.
         const tip = { el: null, showTimer: 0, hideTimer: 0, cell: null };
+        // Hover card, most important first: location, drug name, item #, demand, then replenishment
+        // settings and any notes.
         function tipContent(info) {
             const d = (cls, text) => { const e = document.createElement('div'); if (cls) e.className = cls; e.textContent = text; return e; };
-            const where = LOC_PATTERN.exec(info.loc);
             const parts = [d('tip-loc', info.loc)];
-            if (where) parts.push(d('tip-muted', `Pan ${+where[2]} · Bin ${+where[3]} · Pocket ${where[4]}${where[4] === 'A' ? ' (front)' : ''}${info.width ? ` · Width ${info.width}` : ''}`));
             if (info.error) parts.push(d('tip-error', info.error));
             if (info.item) {
-                parts.push(d('tip-item', `Item # ${info.item}` + (info.stats ? ` · ${qty(info.picks)} ${metricInfo().label}` : '')));
-                if (info.name) parts.push(d(null, info.name));
+                if (info.name) parts.push(d('tip-name', info.name));
+                parts.push(d('tip-muted', `Item # ${info.item}`));
+                const r = info.raw;
+                if (r) {
+                    parts.push(d('tip-demand', `${qty(r[metricInfo().key])} · ${metricInfo().label}`));
+                    parts.push(d('tip-muted', Object.entries(METRICS).map(([, m]) => `${m.short} ${qty(r[m.key])}`).join(' · ')));
+                    const st = d('tip-stats', '');
+                    st.append(d(null, `${r.rtype ?? '—'} · ${r.method ?? '—'}`),
+                              d(null, `Min / Max: ${qty(r.min_qty)} / ${qty(r.max_qty)}${r.uom ? ` ${r.uom}` : ''}`));
+                    parts.push(st);
+                } else parts.push(d('tip-stats', NO_STATS));
             } else if (!info.error) {
                 parts.push(d('tip-muted', info.missing ? 'Not in lc_f (no such location)' : 'Open location'));
             }
-            if (info.coversLabel && !info.error) parts.push(d(null, /Bins/.test(info.coversLabel)
+            if (info.coversLabel && !info.error) parts.push(d('tip-note', /Bins/.test(info.coversLabel)
                 ? `${info.coversLabel} (dividers and bin wall removed)` : `${info.depth} pockets deep (${info.coversLabel}, divider removed)`));
-            if (info.stats?.length) {
-                // Two lines: replenishment settings, then usage.
-                const st = d('tip-stats', '');
-                st.append(d(null, info.stats.slice(0, 3).join(' · ')));
-                if (info.stats.length > 3) st.append(d(null, info.stats.slice(3).join(' · ')));
-                parts.push(st);
-            } else if (info.item) parts.push(d('tip-stats', NO_STATS));
             if (markedSet(current.pharmacy).has(info.loc)) parts.push(d('tip-mark', 'Bookmarked'));
             return parts;
         }
@@ -1898,7 +1902,7 @@
                             current.cells[loc] = {
                                 loc, picks, status: master?.statusVal || '', error: seg.error || '',
                                 item: assigned ? master.id : '', name: assigned ? master.name : '',
-                                width: master?.widthVal || '', stats, missing: !master,
+                                width: master?.widthVal || '', stats, raw: assigned ? itemStats[master.id] || null : null, missing: !master,
                                 covers: seg.covers, coversLabel: seg.coversLabel, depth: seg.depth
                             };
                             for (const c of seg.covers.slice(1)) current.coveredBy[c] = loc;
