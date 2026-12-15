@@ -95,6 +95,34 @@
         .lb-legend { display: flex; gap: 8px; font-size: 10px; color: #888; align-items: center; }
         .lb-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 
+        /* it_f upload */
+        .drop-zone { margin-top: 8px; border: 2px dashed #adb5bd; border-radius: 6px; padding: 10px; text-align: center; font-size: 12px; color: #555; background: #f8f9fa; transition: background 0.15s, border-color 0.15s; }
+        .drop-zone.drag-over { border-color: #1c7ed6; background: #e7f5ff; color: #1c7ed6; }
+        .link-btn { background: none; border: none; padding: 0; color: #1c7ed6; text-decoration: underline; cursor: pointer; font: inherit; }
+        .visually-hidden:where(:not(:focus-within, :active)) { position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; border: 0 !important; white-space: nowrap !important; }
+
+        #uploadDialog { width: min(520px, calc(100vw - 32px)); border: none; border-radius: 10px; padding: 24px; box-shadow: 0 10px 40px rgba(0,0,0,0.25); }
+        dialog:modal { overscroll-behavior: contain; }
+        dialog::backdrop { background: rgba(0,0,0,0.4); overflow: hidden; overscroll-behavior: contain; }
+        #uploadDialog h1 { font-size: 20px; margin: 0 0 12px; }
+        #uploadDialog .file-summary { background: #f8f9fa; border-radius: 6px; padding: 10px 12px; font-size: 13px; margin: 0 0 16px; }
+        #uploadDialog .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; }
+        #uploadDialog label, #uploadDialog legend { font-weight: bold; font-size: 13px; }
+        #uploadDialog select, #uploadDialog input[type=email], #uploadDialog input[type=password] { padding: 8px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+        #uploadDialog fieldset { border: 1px solid #ddd; border-radius: 6px; padding: 10px 12px; margin: 0 0 16px; }
+        #uploadDialog .choice { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 6px 0; font-size: 13px; }
+        #uploadDialog .choice label { font-weight: bold; }
+        #uploadDialog .choice small { grid-column: 2; color: #666; }
+        #uploadDialog .error-msg { display: none; color: #c92a2a; font-size: 12px; }
+        #uploadDialog select:user-invalid { border-color: #c92a2a; background: #fff5f5; }
+        #uploadDialog select:user-invalid + .error-msg { display: block; }
+        #uploadDialog .signed-in { font-size: 13px; }
+        #uploadError { color: #c92a2a; font-size: 13px; min-height: 1em; margin: 0 0 12px; }
+        #uploadDialog .actions { display: flex; justify-content: flex-end; gap: 10px; }
+        #uploadDialog .btn-cancel { background: #e9ecef; color: #333; }
+        #uploadDialog .btn-primary { background: #1c7ed6; color: white; }
+        #uploadDialog .btn:disabled { opacity: 0.6; cursor: progress; }
+
         #toast {
             visibility: hidden; min-width: 250px; background-color: #333; color: #fff; text-align: center;
             border-radius: 8px; padding: 16px; position: fixed; z-index: 500; left: 50%; bottom: 30px;
@@ -119,6 +147,11 @@
             <label for="pickData"><strong>2. Pick History (it_f)</strong><br><small>From Supabase. Optional: paste an Item # column to use instead.</small></label>
             <small id="pickInfo" class="src-info" role="status" aria-live="polite">Waiting for pharmacy…</small>
             <textarea id="pickData" placeholder="Optional override: paste Item # column here..."></textarea>
+            <div class="drop-zone" id="dropZone">
+                Update it_f in Supabase: drop an it_f <b>.xls</b> file here, or
+                <button type="button" class="link-btn" id="chooseFileBtn">choose a file</button>
+                <input type="file" id="fileInput" class="visually-hidden" accept=".xls,.xlsx,.csv" tabindex="-1" aria-hidden="true">
+            </div>
         </div>
         <div class="control-group">
             <label for="statsData"><strong>3. Item Statistics (item_w)</strong><br><small>From Supabase. Optional: paste Item # | Method | Demand | Max to use instead.</small></label>
@@ -180,6 +213,54 @@
 
     <div id="output"></div>
     <div id="toast">Copied!</div>
+
+    <dialog id="uploadDialog" aria-labelledby="uploadTitle">
+        <form id="uploadForm" novalidate>
+            <h1 id="uploadTitle">Upload pick history (it_f)</h1>
+            <p class="file-summary" id="fileSummary"></p>
+
+            <div class="field">
+                <label for="uploadPharmacy">Pharmacy this file is for</label>
+                <select id="uploadPharmacy" required autofocus data-error="uploadPharmacyError">
+                    <option value="" disabled selected>Choose a pharmacy…</option>
+                </select>
+                <div class="error-msg" id="uploadPharmacyError">Choose the pharmacy this file belongs to.</div>
+            </div>
+
+            <fieldset>
+                <legend>What to do with this pharmacy's existing picks</legend>
+                <div class="choice">
+                    <input type="radio" name="uploadMode" id="modeAppend" value="append" checked>
+                    <label for="modeAppend">Append</label>
+                    <small>Add this file's picks. Existing picks in the same date/time span as the file are replaced, so re-uploading a file never double-counts.</small>
+                </div>
+                <div class="choice">
+                    <input type="radio" name="uploadMode" id="modeReplace" value="replace">
+                    <label for="modeReplace">Replace</label>
+                    <small>Delete all of this pharmacy's existing picks, then load this file.</small>
+                </div>
+            </fieldset>
+
+            <fieldset id="signInFields">
+                <legend>Admin sign-in</legend>
+                <div class="field">
+                    <label for="adminEmail">Email</label>
+                    <input type="email" id="adminEmail" autocomplete="username" required>
+                </div>
+                <div class="field" style="margin-bottom:0">
+                    <label for="adminPassword">Password</label>
+                    <input type="password" id="adminPassword" autocomplete="current-password" required>
+                </div>
+            </fieldset>
+            <p class="signed-in" id="signedInAs" hidden></p>
+
+            <p id="uploadError" role="status" aria-live="polite"></p>
+            <div class="actions">
+                <button type="submit" class="btn btn-cancel" formmethod="dialog" formnovalidate value="cancel">Cancel</button>
+                <button type="submit" class="btn btn-primary" id="uploadSubmit">Upload</button>
+            </div>
+        </form>
+    </dialog>
 
     <script>
         // ---- Supabase ----
@@ -344,6 +425,7 @@
                 const ph = document.getElementById('pharmacySelect').value;
                 if (ph) showSourceInfo(ph);
             }));
+            setupUpload();
             loadLocations();
         });
 
@@ -369,6 +451,259 @@
 
         function escapeAttr(v) {
             return String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        // ---- it_f upload (.xls drag and drop) ----
+        // SheetJS parses .xls/.xlsx/.csv in the browser; it is loaded only when a file is dropped.
+        const SHEETJS_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+        const SESSION_KEY = 'carousel.adminSession';
+        let pendingUpload = null; // { fileName, rows: [[item, isoTime]], start, end, filePharmacies, skipped }
+
+        function loadSheetJS() {
+            if (window.XLSX) return Promise.resolve(window.XLSX);
+            return new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = SHEETJS_URL;
+                script.onload = () => resolve(window.XLSX);
+                script.onerror = () => reject(new Error('Could not load the spreadsheet reader (SheetJS).'));
+                document.head.append(script);
+            });
+        }
+
+        const normHeader = h => String(h ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const pad = n => String(n).padStart(2, '0');
+
+        // Turn an it_f "Created On" cell into "YYYY-MM-DDTHH:MM:SS" (wall-clock time, as exported).
+        function toIsoTime(v, XLSX) {
+            if (typeof v === 'number' && isFinite(v)) {
+                const d = XLSX.SSF.parse_date_code(v);
+                if (!d || !d.y) return null;
+                return `${d.y}-${pad(d.m)}-${pad(d.d)}T${pad(d.H)}:${pad(d.M)}:${pad(Math.floor(d.S))}`;
+            }
+            const s = String(v ?? '').trim();
+            let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?)?$/);
+            if (m) {
+                let [, mo, d, y, H = '0', M = '0', S = '0', ap] = m;
+                y = y.length === 2 ? '20' + y : y;
+                H = parseInt(H, 10);
+                if (ap) { ap = ap.toUpperCase(); if (ap === 'PM' && H < 12) H += 12; if (ap === 'AM' && H === 12) H = 0; }
+                return valid(+y, +mo, +d, H, +M, +S);
+            }
+            m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+            if (m) return valid(+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+            return null;
+
+            function valid(y, mo, d, H, M, S) {
+                if (mo < 1 || mo > 12 || d < 1 || d > 31 || H > 23 || M > 59 || S > 59) return null;
+                return `${y}-${pad(mo)}-${pad(d)}T${pad(H)}:${pad(M)}:${pad(S)}`;
+            }
+        }
+
+        async function parseItFile(file) {
+            const XLSX = await loadSheetJS();
+            const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+            const sheet = wb.Sheets[wb.SheetNames[0]];
+            const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
+
+            // Find the header row: the first row (of the first 20) with Item and Created On columns.
+            let headerIdx = -1, col = {};
+            for (let i = 0; i < Math.min(grid.length, 20); i++) {
+                const names = grid[i].map(normHeader);
+                if (names.includes('item') && names.includes('created on')) {
+                    headerIdx = i;
+                    names.forEach((n, j) => { if (!(n in col)) col[n] = j; });
+                    break;
+                }
+            }
+            if (headerIdx < 0) throw new Error('This doesn\'t look like an it_f export: no "Item" and "Created On" columns found.');
+
+            const rows = [], filePharmacies = new Set(), badDates = [];
+            let skipped = 0, start = null, end = null;
+            for (let i = headerIdx + 1; i < grid.length; i++) {
+                const r = grid[i];
+                const item = String(r[col['item']] ?? '').trim();
+                if (!item) continue;                                  // blank / total rows
+                if ('reason' in col && String(r[col['reason']]).trim().toUpperCase() !== 'PICK') { skipped++; continue; }
+                const iso = toIsoTime(r[col['created on']], XLSX);
+                if (!iso) { badDates.push(`row ${i + 1}: "${r[col['created on']]}"`); continue; }
+                if ('pharmacy' in col && String(r[col['pharmacy']]).trim()) filePharmacies.add(String(r[col['pharmacy']]).trim());
+                rows.push([item, iso]);
+                if (!start || iso < start) start = iso;
+                if (!end || iso > end) end = iso;
+            }
+            if (badDates.length) throw new Error(`${badDates.length} row(s) have a "Created On" value that isn't a date, e.g. ${badDates.slice(0, 3).join('; ')}.`);
+            if (!rows.length) throw new Error('No pick rows found in this file.');
+            return { fileName: file.name, rows, start, end, filePharmacies: [...filePharmacies], skipped };
+        }
+
+        // --- Admin session (Supabase Auth, email + password) ---
+        function getSession() {
+            try { return JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch { return null; }
+        }
+        function saveSession(data) {
+            const session = { access_token: data.access_token, refresh_token: data.refresh_token,
+                              expires_at: Date.now() + (data.expires_in || 3600) * 1000, email: data.user?.email };
+            sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+            return session;
+        }
+        async function authRequest(grantType, body) {
+            const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=${grantType}`, {
+                method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(json.error_description || json.msg || json.message || `Sign-in failed (${res.status})`);
+            return saveSession(json);
+        }
+        async function validSession() {
+            const s = getSession();
+            if (!s) return null;
+            if (Date.now() < s.expires_at - 60000) return s;
+            try { return await authRequest('refresh_token', { refresh_token: s.refresh_token }); }
+            catch { sessionStorage.removeItem(SESSION_KEY); return null; }
+        }
+        async function rpcAsUser(fn, args, session) {
+            const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+                method: 'POST',
+                headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify(args)
+            });
+            const json = await res.json().catch(() => null);
+            if (!res.ok) throw new Error((json && (json.message || json.hint)) || `Request failed (${res.status})`);
+            return json;
+        }
+
+        async function refreshSignInUI() {
+            const s = await validSession();
+            const fields = document.getElementById('signInFields');
+            const who = document.getElementById('signedInAs');
+            fields.hidden = !!s;
+            fields.disabled = !!s;   // disabled fields are skipped by form validation
+            who.hidden = !s;
+            if (s) {
+                who.innerHTML = '';
+                who.append(`Signed in as ${s.email || 'admin'}. `);
+                const out = document.createElement('button');
+                out.type = 'button'; out.className = 'link-btn'; out.textContent = 'Sign out';
+                out.onclick = () => { sessionStorage.removeItem(SESSION_KEY); refreshSignInUI(); };
+                who.append(out);
+            }
+        }
+
+        async function openUploadDialog(file) {
+            const status = document.getElementById('status-msg');
+            status.textContent = `Reading ${file.name}…`;
+            try {
+                pendingUpload = await parseItFile(file);
+            } catch (err) {
+                status.textContent = `Couldn't read ${file.name}: ${err.message}`;
+                return;
+            }
+            status.textContent = `Read ${file.name}.`;
+
+            const u = pendingUpload;
+            const summary = document.getElementById('fileSummary');
+            summary.innerHTML = '';
+            const b = document.createElement('b'); b.textContent = u.fileName;
+            summary.append(b, document.createElement('br'),
+                `${u.rows.length.toLocaleString()} picks, ${formatPeriod(u.start, u.end)}` +
+                (u.skipped ? ` (${u.skipped.toLocaleString()} non-pick rows ignored)` : '') +
+                (u.filePharmacies.length ? `. Pharmacy column: ${u.filePharmacies.join(', ')}` : ''));
+
+            const select = document.getElementById('uploadPharmacy');
+            const pharmacies = [...new Set(lcRows.map(r => r.pharmacy).filter(Boolean))].sort();
+            select.length = 1; // keep the "Choose…" placeholder
+            pharmacies.forEach(ph => select.add(new Option(ph, ph)));
+            select.value = '';
+            select.setAttribute('aria-invalid', 'false');
+            // Preselect only when the file itself names exactly one known pharmacy.
+            if (u.filePharmacies.length === 1 && pharmacies.includes(u.filePharmacies[0])) select.value = u.filePharmacies[0];
+
+            document.getElementById('modeAppend').checked = true;
+            document.getElementById('uploadError').textContent = '';
+            document.getElementById('adminPassword').value = '';
+            await refreshSignInUI();
+            document.getElementById('uploadDialog').showModal();
+        }
+
+        async function submitUpload(e) {
+            e.preventDefault();
+            const form = e.target;
+            const errorEl = document.getElementById('uploadError');
+            const select = document.getElementById('uploadPharmacy');
+            const submitBtn = document.getElementById('uploadSubmit');
+            errorEl.textContent = '';
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                select.setAttribute('aria-invalid', String(!select.validity.valid));
+                return;
+            }
+            const pharmacy = select.value;
+            const mode = form.querySelector('input[name=uploadMode]:checked').value;
+            const u = pendingUpload;
+            if (u.filePharmacies.length && !u.filePharmacies.includes(pharmacy)) {
+                errorEl.textContent = `This file's Pharmacy column says ${u.filePharmacies.join(', ')}, not ${pharmacy}. Choose the matching pharmacy.`;
+                select.focus();
+                return;
+            }
+
+            submitBtn.disabled = true;
+            try {
+                let session = await validSession();
+                if (!session) {
+                    errorEl.textContent = 'Signing in…';
+                    session = await authRequest('password', {
+                        email: document.getElementById('adminEmail').value.trim(),
+                        password: document.getElementById('adminPassword').value
+                    });
+                }
+                if (!(await rpcAsUser('is_admin', {}, session))) {
+                    sessionStorage.removeItem(SESSION_KEY);
+                    await refreshSignInUI();
+                    throw new Error('This account is not an admin for this app.');
+                }
+                errorEl.textContent = `Uploading ${u.rows.length.toLocaleString()} picks…`;
+                const result = await rpcAsUser('carousel_upload_picks',
+                    { p_pharmacy: pharmacy, p_rows: u.rows, p_mode: mode, p_file_name: u.fileName }, session);
+
+                document.getElementById('uploadDialog').close('done');
+                pendingUpload = null;
+                delete pharmacyData[pharmacy];
+                const msg = `Uploaded ${result.inserted.toLocaleString()} picks for ${pharmacy} (${mode}; ${result.deleted.toLocaleString()} older picks removed).`;
+                if (document.getElementById('pharmacySelect').value === pharmacy) await showPharmacy();
+                document.getElementById('status-msg').textContent = msg;
+            } catch (err) {
+                errorEl.textContent = err.message;
+            } finally {
+                submitBtn.disabled = false;
+            }
+        }
+
+        function setupUpload() {
+            const zone = document.getElementById('dropZone');
+            const input = document.getElementById('fileInput');
+            const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+
+            document.getElementById('chooseFileBtn').addEventListener('click', () => input.click());
+            input.addEventListener('change', () => { if (input.files[0]) openUploadDialog(input.files[0]); input.value = ''; });
+
+            zone.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; zone.classList.add('drag-over'); });
+            zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('drag-over'); });
+            zone.addEventListener('drop', e => {
+                e.preventDefault();
+                zone.classList.remove('drag-over');
+                const file = e.dataTransfer.files[0];
+                if (file) openUploadDialog(file);
+            });
+            // A file dropped anywhere else shouldn't make the browser navigate away from the app.
+            window.addEventListener('dragover', e => { if (hasFiles(e) && !zone.contains(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
+            window.addEventListener('drop', e => { if (hasFiles(e) && !zone.contains(e.target)) e.preventDefault(); });
+
+            document.getElementById('uploadForm').addEventListener('submit', e => {
+                if (e.submitter && e.submitter.getAttribute('formmethod') === 'dialog') return; // Cancel
+                submitUpload(e);
+            });
+            const sel = document.getElementById('uploadPharmacy');
+            sel.addEventListener('change', () => sel.setAttribute('aria-invalid', 'false'));
         }
 
         function toggleCellHighlight(el) { el.classList.toggle('clicked-highlight'); }
