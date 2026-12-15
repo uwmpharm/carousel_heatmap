@@ -355,11 +355,13 @@
                 </select>
             </div>
             <fieldset class="view-toggle" id="viewToggle">
-                <legend>Pan size</legend>
+                <legend>View</legend>
                 <input type="radio" name="density" id="sizeCompact" value="compact" checked>
                 <label for="sizeCompact">Compact</label>
                 <input type="radio" name="density" id="sizeLarge" value="large">
                 <label for="sizeLarge">Large</label>
+                <input type="radio" name="density" id="sizeSide" value="side">
+                <label for="sizeSide">Side by side</label>
             </fieldset>
         </div>
         <div class="legend" id="legend"></div>
@@ -1432,8 +1434,11 @@
         // ---- Pan size: Compact puts carousels side by side when there is room; Large gives each the full width ----
         const MIN_BIN_PX = 22;            // narrowest bin on screen; below this, pans scroll sideways
         const FRAME_PX = 20 + 56 + 2;     // container padding, pan/pocket label columns, borders
+        // Views: Compact (side by side only when it fits, else stacked), Large (taller rows, stacked),
+        // Side by side (always all carousels in one row; pans scroll sideways if they don't fit).
         function applyDensity() {
             const large = document.getElementById('sizeLarge').checked;
+            const side = document.getElementById('sizeSide').checked;
             const out = document.getElementById('output');
             out.classList.toggle('size-large', large);
             out.classList.toggle('size-compact', !large);
@@ -1444,7 +1449,8 @@
                 const need = Math.max(0, ...carousels.map(c => FRAME_PX + +c.dataset.cols * MIN_BIN_PX / (+c.dataset.minBin || 1)));
                 const gap = 20, width = grid.clientWidth;
                 let perRow = 1;
-                if (!large) while (perRow < carousels.length && (perRow + 1) * need + perRow * gap <= width) perRow++;
+                if (side) perRow = Math.max(1, carousels.length);
+                else if (!large) while (perRow < carousels.length && (perRow + 1) * need + perRow * gap <= width) perRow++;
                 grid.style.gridTemplateColumns = `repeat(${perRow}, minmax(0, 1fr))`;
             }
             carousels.forEach(c => {
@@ -1606,7 +1612,9 @@
                 localStorage.setItem(DENSITY_KEY, r.value);
                 applyDensity();
             }));
-            if (localStorage.getItem(DENSITY_KEY) === 'large') document.getElementById('sizeLarge').checked = true;
+            const savedView = localStorage.getItem(DENSITY_KEY);
+            if (savedView === 'large') document.getElementById('sizeLarge').checked = true;
+            if (savedView === 'side') document.getElementById('sizeSide').checked = true;
             let resizeTimer;
             window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(applyDensity, 150); });
 
@@ -1728,20 +1736,23 @@
             const widths = new Set();
             let full = 0;
             for (let shelf = 1; shelf <= layout.shelves; shelf++) {
-                const bins = {};
+                const bins = {}, stubs = new Set();
+                let anyItem = false;
                 for (let b = 1; b <= layout.bins; b++) {
-                    let w = null;
+                    let w = null, allNU = true;
                     for (const s of layout.slots) {
                         const m = masterInfo[`MC${unit}.${String(shelf).padStart(2, '0')}.${String(b).padStart(2, '0')}${s}`];
                         if (!m) continue;
                         const v = parseFloat(m.widthVal);
                         w = Math.max(w ?? 0, v > 0 ? v : 0);
+                        if (m.statusVal !== 'NU' || m.isActualItem) allNU = false;
+                        if (m.isActualItem) anyItem = true;
                     }
-                    if (w !== null) { bins[b] = w || 6; widths.add(bins[b]); }   // no width recorded: assume 6
+                    if (w !== null) { bins[b] = w || 6; widths.add(bins[b]); if (allNU) stubs.add(b); }   // no width recorded: assume 6
                 }
                 const total = Object.values(bins).reduce((a, w) => a + w, 0);
                 full = Math.max(full, total);
-                shelves[shelf] = { bins, total, present: total > 0 };
+                shelves[shelf] = { bins, total, present: total > 0, stubs, anyItem };
             }
             let F = 1;
             while (F < 60 && ![...widths].every(w => Math.abs(w * F - Math.round(w * F)) < 1e-6)) F++;
@@ -1753,7 +1764,12 @@
                 if (info.doubleOf) shelves[shelf - 1].double = shelf;
                 const present = Object.keys(info.bins).map(Number);
                 const binCols = {}, binStart = {}, gaps = [];
-                present.forEach(b => { binCols[b] = Math.max(1, Math.round(info.bins[b] * F)); minBinCols = Math.min(minBinCols, binCols[b]); });
+                // The narrowest bin sets how wide pans must be drawn. All-NU bins (lc_f lists merged-away bins
+                // as width-1 stubs) and pans with no items don't count: they never need to be read on their own.
+                present.forEach(b => {
+                    binCols[b] = Math.max(1, Math.round(info.bins[b] * F));
+                    if (info.anyItem && !info.stubs.has(b)) minBinCols = Math.min(minBinCols, binCols[b]);
+                });
                 let shortfall = totalCols - present.reduce((a, b) => a + binCols[b], 0);
                 const maxBin = present.length ? Math.max(...present) : 0;
                 const missing = [];
