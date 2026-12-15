@@ -682,7 +682,15 @@
         const pad = n => String(n).padStart(2, '0');
 
         // Turn an it_f "Created On" cell into "YYYY-MM-DDTHH:MM:SS" (wall-clock time, as exported).
+        const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
         function toIsoTime(v, XLSX) {
+            // A date value (some .xls exports, e.g. HTML or XML spreadsheets, come through as dates):
+            // keep the wall-clock time it shows, rounded to the second.
+            if (Object.prototype.toString.call(v) === '[object Date]') {
+                if (isNaN(v)) return null;
+                const d = new Date(Math.round(v.getTime() / 1000) * 1000);
+                return valid(d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
+            }
             if (typeof v === 'number' && isFinite(v)) {
                 const d = XLSX.SSF.parse_date_code(v);
                 if (!d || !d.y) return null;
@@ -699,6 +707,15 @@
             }
             m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
             if (m) return valid(+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+            // A date written out as text, e.g. "Mon Dec 14 2026 22:34:26 GMT-0800 (Pacific Standard Time)" or
+            // "Dec 14, 2026 10:34:26 PM": use the date and time as written; the time zone part is ignored.
+            m = s.match(/^(?:[A-Za-z]{3,9},?\s+)?([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?)?/);
+            if (m && MONTHS[m[1].toLowerCase()]) {
+                let H = +(m[4] || 0);
+                const ap = m[7]?.toUpperCase();
+                if (ap === 'PM' && H < 12) H += 12; if (ap === 'AM' && H === 12) H = 0;
+                return valid(+m[3], MONTHS[m[1].toLowerCase()], +m[2], H, +(m[5] || 0), +(m[6] || 0));
+            }
             return null;
 
             function valid(y, mo, d, H, M, S) {
