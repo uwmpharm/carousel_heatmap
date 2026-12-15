@@ -1363,21 +1363,21 @@
         // Pockets run front (A) to back (last slot). An NU pocket merges into the pocket in front of it.
         // A NU at A merges the whole bin into the bin to its left, but only if that bin is one full-depth
         // pocket (its B.. are NU or absent); otherwise A being NU is an error.
+        // A pocket with an item assigned is treated as a normal pocket even if it is marked NU.
         // Returns one segment per rendered cell: { loc, col, span, startBin, endBin, endsBin, covers, coversLabel, depth, error }.
         function buildShelfSegments(unit, shelf, layout, masterInfo) {
             const slots = layout.slots, n = slots.length;
             const locOf = (b, s) => `MC${unit}.${String(shelf).padStart(2, '0')}.${String(b).padStart(2, '0')}${s}`;
-            const isNU = m => !!m && m.statusVal === 'NU';
+            const isNU = m => !!m && m.statusVal === 'NU' && !m.isActualItem;
             const segs = [];
             let prev = null;
             const extend = (seg, b, loc) => { seg.span++; seg.endBin = b; seg.covers.push(loc); };
             for (let b = 1; b <= layout.bins; b++) {
-                const nextBinMerges = b < layout.bins && isNU(masterInfo[locOf(b + 1, slots[0])]) && !masterInfo[locOf(b + 1, slots[0])].isActualItem;
+                const nextBinMerges = b < layout.bins && isNU(masterInfo[locOf(b + 1, slots[0])]);
                 for (let i = 0; i < n; i++) {
                     const loc = locOf(b, slots[i]), m = masterInfo[loc];
                     const col = (b - 1) * n + i + 1;
                     const start = (error = '') => (prev = { loc, col, span: 1, startBin: b, endBin: b, startIdx: i, covers: [loc], error }, segs.push(prev), prev);
-                    if (isNU(m) && m.isActualItem) { start('Item assigned to an NU pocket'); continue; }
                     if (isNU(m)) {
                         if (i > 0 && prev) { extend(prev, b, loc); continue; }
                         // i === 0: whole-bin merge with the bin to the left?
