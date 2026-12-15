@@ -47,6 +47,16 @@
         .paste-panel { padding: 0; }
         .paste-panel summary { padding: 12px 20px; cursor: pointer; font-size: 13px; font-weight: bold; color: var(--text-muted); }
         .paste-panel[open] summary { border-bottom: 1px solid #eee; }
+        .export-body { padding: 12px 20px 14px; display: grid; gap: 10px; }
+        .export-body .hint { margin: 0; }
+        .export-row { display: grid; grid-template-columns: 170px 1fr; gap: 10px; align-items: start; }
+        .export-name { font-weight: bold; font-size: 13px; padding-top: 4px; }
+        .export-name small { display: block; font-weight: normal; color: var(--text-muted); }
+        .export-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+        .export-btns .btn small { font-weight: normal; opacity: 0.8; margin-left: 4px; }
+        .export-btns .btn.done { background: #ebfbee; border-color: #8ce99a; color: #2b8a3e; }
+        .export-btns .none { font-size: 13px; color: var(--text-muted); padding-top: 4px; }
+        @media (max-width: 600px) { .export-row { grid-template-columns: 1fr; } }
         .paste-body { display: grid; grid-template-columns: 1fr 1fr auto; gap: 16px; padding: 14px 20px; align-items: end; }
         .paste-body label { font-size: 13px; font-weight: bold; }
         .paste-body small { font-weight: normal; color: var(--text-muted); }
@@ -304,6 +314,16 @@
         </div>
     </section>
 
+
+    <details class="panel paste-panel" id="exportPanel">
+        <summary>Export queries for the inventory software</summary>
+        <div class="export-body">
+            <p class="hint">Click a batch to copy its query, paste it into the inventory software's search, export, then upload the file here. Each batch stays under the 1,000-record export limit. Batches you've copied get a ✓.</p>
+            <div class="export-row"><span class="export-name">lc_f <small>locations</small></span><div class="export-btns" id="exportLc"></div></div>
+            <div class="export-row"><span class="export-name">item_w <small>all carousel items</small></span><div class="export-btns" id="exportItems"></div></div>
+            <div class="export-row"><span class="export-name">item_w <small>only items missing data</small></span><div class="export-btns" id="exportMissing"></div></div>
+        </div>
+    </details>
 
     <section class="panel" aria-label="Summary">
         <div class="summary">
@@ -1064,6 +1084,76 @@
             }).catch(() => showToast([`Couldn't copy to the clipboard.`]));
         }
 
+        // ---- Export queries: batches under the inventory software's 1,000-record export limit ----
+        const EXPORT_LIMIT = { lc: 900, items: 1000 };   // lc_f counts come from the last import, so leave room
+        const exportDone = new Set();                     // "pharmacy|query" copied this session
+
+        function renderExportHelpers(pharmacy) {
+            const rows = lcRows.filter(r => r.pharmacy === pharmacy);
+            const stats = pharmacyData[pharmacy]?.stats || {};
+            const pad2 = n => String(n).padStart(2, '0');
+
+            // lc_f: whole pans in order, packed into batches.
+            const perPan = {};
+            let maxPan = 23;
+            rows.forEach(r => {
+                const m = /^MC(\d+)\.(\d+)\./.exec(r.location);
+                if (!m) return;
+                const key = `MC${m[1]}.${m[2]}`;
+                perPan[key] = (perPan[key] || 0) + 1;
+                maxPan = Math.max(maxPan, +m[2]);
+            });
+            const units = [...new Set(Object.keys(perPan).map(k => k.split('.')[0]))].sort(collator.compare);
+            const lcBatches = [];
+            let cur = null;
+            for (const u of units) for (let pan = 1; pan <= maxPan; pan++) {
+                const code = `${u}.${pad2(pan)}`, n = perPan[code] || 0;
+                if (!cur || (cur.count + n > EXPORT_LIMIT.lc && cur.codes.length)) lcBatches.push(cur = { codes: [], count: 0 });
+                cur.codes.push(code); cur.count += n;
+            }
+            fill('exportLc', pharmacy, lcBatches.map(b => ({
+                query: b.codes.map(c => c + '*').join(';'),
+                label: `${b.codes[0]}–${b.codes[b.codes.length - 1]}`, size: `~${b.count.toLocaleString()} record${b.count === 1 ? '' : 's'}`
+            })), 'lc_f query', 'No carousel locations for this pharmacy.');
+
+            // item_w: distinct assigned item #s, in batches of up to 1,000.
+            const items = [...new Set(rows.map(r => String(r.forward_pick_item ?? '').trim())
+                .filter(id => id && id.toUpperCase() !== 'OPEN'))].sort(collator.compare);
+            const itemBatches = list => {
+                const out = [];
+                for (let i = 0; i < list.length; i += EXPORT_LIMIT.items) {
+                    const part = list.slice(i, i + EXPORT_LIMIT.items);
+                    out.push({ query: part.join(';'), label: part.length > 1 ? `${part[0]} – ${part[part.length - 1]}` : part[0], size: `${part.length.toLocaleString()} item${part.length === 1 ? '' : 's'}` });
+                }
+                return out;
+            };
+            fill('exportItems', pharmacy, itemBatches(items), 'item_w query', 'No items assigned at this pharmacy.');
+            fill('exportMissing', pharmacy, itemBatches(items.filter(id => !stats[id])), 'item_w query (missing only)', 'None: every carousel item has item_w data.');
+
+            function fill(id, ph, batches, what, empty) {
+                const box = document.getElementById(id);
+                if (!batches.length) { box.replaceChildren(Object.assign(document.createElement('span'), { className: 'none', textContent: empty })); return; }
+                box.replaceChildren(...batches.map((b, i) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button'; btn.className = 'btn btn-secondary btn-small';
+                    const key = `${ph}|${b.query}`;
+                    const draw = () => {
+                        const done = exportDone.has(key);
+                        btn.classList.toggle('done', done);
+                        btn.textContent = `${done ? '✓ ' : ''}${batches.length > 1 ? `${i + 1}. ` : ''}${b.label}`;
+                        const sm = document.createElement('small'); sm.textContent = b.size; btn.append(sm);
+                    };
+                    draw();
+                    btn.onclick = () => navigator.clipboard.writeText(b.query).then(() => {
+                        exportDone.add(key); draw();
+                        const strong = document.createElement('b'); strong.textContent = `${b.label} (${b.size})`;
+                        showToast([`Copied ${what}${batches.length > 1 ? ` ${i + 1} of ${batches.length}` : ''}: `, strong]);
+                    }).catch(() => showToast([`Couldn't copy to the clipboard.`]));
+                    return btn;
+                }));
+            }
+        }
+
         // Click / Enter on a cell: copy (item # if assigned, otherwise the location) and toggle its mark.
         function activateCell(td) {
             const info = current?.cells[td.dataset.loc];
@@ -1677,6 +1767,7 @@
                     });
                 });
                 if (!maxP) maxP = 1;
+                renderExportHelpers(pharmacy);
 
                 current = { pharmacy, cells: {}, coveredBy: {}, maxP };
                 const marks = markedSet(pharmacy);
