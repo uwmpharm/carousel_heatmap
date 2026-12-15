@@ -726,7 +726,15 @@
 
         async function parseItFile(file) {
             const XLSX = await loadSheetJS();
-            const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+            const bytes = await file.arrayBuffer();
+            // Excel's "Save as Web Page" writes a small .htm/.xls page whose rows live in a separate
+            // "<name>_files" folder; that outer page alone has no data.
+            const head = new TextDecoder().decode(bytes.slice(0, 200000));
+            if (/<frameset/i.test(head) && /WorksheetSource|_files\/sheet\d+\.htm/i.test(head) && !/<td[^>]*>\s*Created On/i.test(head)) {
+                throw new Error('this is only the outer page of an Excel "Web Page" file, and its rows are in a separate folder. ' +
+                    'Open it in Excel, choose File → Save As → Excel Workbook (.xlsx), and upload that file.');
+            }
+            const wb = XLSX.read(bytes, { type: 'array' });
             const sheet = wb.Sheets[wb.SheetNames[0]];
             const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
 
