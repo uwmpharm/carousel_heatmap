@@ -332,7 +332,15 @@
         .metric-pick select { padding: 6px 8px; font-size: 13px; border: 1px solid #ccc; border-radius: 4px; }
         .status-nodata { background: #f1f3f5; color: #868e96; }
         #uploadDialog .file-warning { background: #fff9db; border-radius: 6px; padding: 10px 12px; font-size: 13px; margin: -8px 0 16px; overflow-wrap: anywhere; }
-        #uploadError { color: #c92a2a; font-size: 13px; min-height: 1em; margin: 0 0 12px; }
+        /* Sign-in and upload progress or problems, in a box above the buttons so they can't be missed. */
+        .upload-msg { margin: 0 0 14px; padding: 10px 12px; border-radius: 6px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+        .upload-msg.busy { background: #e7f5ff; color: #1864ab; }
+        .upload-msg.ok { background: #ebfbee; color: var(--ok); }
+        .upload-msg.error { background: #fff5f5; color: #c92a2a; box-shadow: inset 0 0 0 1px #ffc9c9; font-weight: 600; }
+        .upload-msg.busy::before { content: ''; width: 14px; height: 14px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+        #uploadForm.show-errors :invalid + .error-msg { display: block; }
+        #uploadForm.show-errors input:invalid { border-color: #c92a2a; background: #fff5f5; }
+        #uploadDialog input[aria-invalid="true"] { border-color: #c92a2a; background: #fff5f5; }
         #uploadDialog .actions { display: flex; justify-content: flex-end; gap: 10px; }
         #uploadDialog .btn-cancel { background: #e9ecef; color: #333; }
         #uploadDialog .btn-primary { background: #1c7ed6; color: white; }
@@ -584,16 +592,18 @@
                 <legend>Admin sign-in</legend>
                 <div class="field">
                     <label for="adminEmail">Email</label>
-                    <input type="email" id="adminEmail" autocomplete="username" required>
+                    <input type="email" id="adminEmail" autocomplete="username" required aria-describedby="adminEmailError">
+                    <div class="error-msg" id="adminEmailError">Enter your admin email.</div>
                 </div>
                 <div class="field" style="margin-bottom:0">
                     <label for="adminPassword">Password</label>
-                    <input type="password" id="adminPassword" autocomplete="current-password" required>
+                    <input type="password" id="adminPassword" autocomplete="current-password" required aria-describedby="adminPasswordError">
+                    <div class="error-msg" id="adminPasswordError">Enter your password.</div>
                 </div>
             </fieldset>
             <p class="signed-in" id="signedInAs" hidden></p>
 
-            <p id="uploadError" role="status" aria-live="polite"></p>
+            <p id="uploadError" class="upload-msg" role="status" aria-live="polite" hidden></p>
             <div class="actions">
                 <button type="submit" class="btn btn-cancel" formmethod="dialog" formnovalidate value="cancel">Cancel</button>
                 <button type="submit" class="btn btn-primary" id="uploadSubmit">Upload</button>
@@ -1073,7 +1083,8 @@
             if (u.filePharmacies.length === 1 && pharmacies.includes(u.filePharmacies[0])) select.value = u.filePharmacies[0];
 
             document.getElementById('modeAppend').checked = true;
-            document.getElementById('uploadError').textContent = '';
+            setUploadMsg('');
+            document.getElementById('uploadForm').classList.remove('show-errors');
             document.getElementById('adminPassword').value = '';
             await refreshSignInUI();
             const dialog = document.getElementById('uploadDialog');
@@ -1087,44 +1098,70 @@
             dialog.showModal();
         }
 
+        // The message box above the dialog's buttons: kind is 'busy', 'ok' or 'error'; '' hides it.
+        function setUploadMsg(text, kind = '') {
+            const el = document.getElementById('uploadError');
+            el.textContent = text;
+            el.className = 'upload-msg ' + kind;
+            el.hidden = !text;
+        }
+
         async function submitUpload(e) {
             e.preventDefault();
             const form = e.target;
-            const errorEl = document.getElementById('uploadError');
-            const select = document.getElementById('uploadPharmacy');
+                        const select = document.getElementById('uploadPharmacy');
             const submitBtn = document.getElementById('uploadSubmit');
-            errorEl.textContent = '';
+            setUploadMsg('');
             if (!form.checkValidity()) {
-                form.reportValidity();
+                // Mark every problem in the form and say what's missing, instead of a brief browser bubble.
+                form.classList.add('show-errors');
                 select.setAttribute('aria-invalid', String(!select.validity.valid));
+                const missing = [...form.querySelectorAll(':invalid')].filter(el => el.matches('input, select'));
+                missing.forEach(el => el.setAttribute('aria-invalid', 'true'));
+                const what = missing.map(el => ({ uploadPharmacy: 'the pharmacy', adminEmail: 'your admin email', adminPassword: 'your password' })[el.id]).filter(Boolean);
+                setUploadMsg(`Nothing uploaded yet: enter ${what.join(' and ') || 'the missing fields'}.`, 'error');
+                missing[0]?.focus();
                 return;
             }
+            form.querySelectorAll('[aria-invalid]').forEach(el => el.removeAttribute('aria-invalid'));
             const pharmacy = select.value;
             const mode = form.querySelector('input[name=uploadMode]:checked').value;
             const u = pendingUpload;
             if (u.filePharmacies.length && !u.filePharmacies.includes(pharmacy)) {
-                errorEl.textContent = `This file's Pharmacy column says ${u.filePharmacies.join(', ')}, not ${pharmacy}. Choose the matching pharmacy.`;
+                setUploadMsg(`This file's Pharmacy column says ${u.filePharmacies.join(', ')}, not ${pharmacy}. Choose the matching pharmacy.`, 'error');
                 select.focus();
                 return;
             }
 
             submitBtn.disabled = true;
+            const label = submitBtn.textContent;
             try {
                 let session = await validSession();
                 if (!session) {
-                    errorEl.textContent = 'Signing in…';
-                    session = await authRequest('password', {
-                        email: document.getElementById('adminEmail').value.trim(),
-                        password: document.getElementById('adminPassword').value
-                    });
+                    setUploadMsg('Signing in…', 'busy');
+                    submitBtn.textContent = 'Signing in…';
+                    try {
+                        session = await authRequest('password', {
+                            email: document.getElementById('adminEmail').value.trim(),
+                            password: document.getElementById('adminPassword').value
+                        });
+                    } catch (err) {
+                        const pw = document.getElementById('adminPassword');
+                        pw.setAttribute('aria-invalid', 'true'); pw.focus(); pw.select();
+                        throw new Error(/invalid (login )?credentials|invalid grant/i.test(err.message)
+                            ? 'Sign-in failed: wrong email or password. Nothing was uploaded.'
+                            : `Sign-in failed: ${err.message} Nothing was uploaded.`);
+                    }
+                    await refreshSignInUI();
                 }
                 if (!(await rpcAsUser('is_admin', {}, session))) {
                     sessionStorage.removeItem(SESSION_KEY);
                     await refreshSignInUI();
-                    throw new Error('This account is not an admin for this app.');
+                    throw new Error('This account is not an admin for this app. Nothing was uploaded.');
                 }
                 const kind = UPLOAD_KINDS[u.kind];
-                errorEl.textContent = `Uploading ${u.rows.length.toLocaleString()} ${kind.noun}…`;
+                setUploadMsg(`Signed in as ${session.email || 'admin'}. Uploading ${u.rows.length.toLocaleString()} ${kind.noun}…`, 'busy');
+                submitBtn.textContent = 'Uploading…';
                 const result = await rpcAsUser(kind.rpc,
                     { p_pharmacy: pharmacy, p_rows: u.rows, p_mode: mode, p_file_name: u.fileName }, session);
 
@@ -1139,8 +1176,9 @@
                 const chip = document.getElementById('status-msg');
                 chip.textContent = msg; chip.className = 'status-chip ok';
             } catch (err) {
-                errorEl.textContent = err.message;
+                setUploadMsg(/^Sign-in failed|^This account/.test(err.message) ? err.message : `Upload failed: ${err.message} Nothing was saved.`, 'error');
             } finally {
+                submitBtn.textContent = label;
                 submitBtn.disabled = false;
             }
         }
@@ -1187,6 +1225,8 @@
                 if (file) openUploadDialog(file);
             });
 
+            // Typing in a field marked as a problem clears its mark.
+            document.getElementById('uploadForm').addEventListener('input', e => e.target.removeAttribute?.('aria-invalid'));
             document.getElementById('uploadForm').addEventListener('submit', e => {
                 if (e.submitter && e.submitter.getAttribute('formmethod') === 'dialog') return; // Cancel
                 submitUpload(e);
