@@ -1041,7 +1041,8 @@
                 status.textContent = `Couldn't read ${file.name}: ${err.message}`;
                 return;
             }
-            status.textContent = `Read ${file.name}.`;
+            status.textContent = `Read ${file.name}. Finish in the upload window to save it.`;
+            status.className = 'status-chip info';
 
             const u = pendingUpload;
             const kind = UPLOAD_KINDS[u.kind];
@@ -1075,7 +1076,15 @@
             document.getElementById('uploadError').textContent = '';
             document.getElementById('adminPassword').value = '';
             await refreshSignInUI();
-            document.getElementById('uploadDialog').showModal();
+            const dialog = document.getElementById('uploadDialog');
+            dialog.returnValue = '';
+            dialog.addEventListener('close', () => {
+                // Closed with Cancel, Esc or the back gesture: say plainly that nothing was saved.
+                if (dialog.returnValue === 'done') return;
+                status.textContent = `Not uploaded: ${file.name}. Nothing was saved.`;
+                status.className = 'status-chip warn';
+            }, { once: true });
+            dialog.showModal();
         }
 
         async function submitUpload(e) {
@@ -1127,7 +1136,8 @@
                     ? `Replaced ${pharmacy}'s items: ${n(result.deleted)} removed, ${n(result.total)} loaded.`
                     : `Item settings for ${pharmacy}: ${n(result.updated)} updated, ${n(result.added)} added.`;
                 if (document.getElementById('pharmacySelect').value === pharmacy) await showPharmacy();
-                document.getElementById('status-msg').textContent = msg;
+                const chip = document.getElementById('status-msg');
+                chip.textContent = msg; chip.className = 'status-chip ok';
             } catch (err) {
                 errorEl.textContent = err.message;
             } finally {
