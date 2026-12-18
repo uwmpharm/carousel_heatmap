@@ -330,7 +330,8 @@
         .metric-pick { display: flex; align-items: center; gap: 6px; font-size: 13px; }
         .metric-pick label { color: var(--text-muted); }
         .metric-pick select { padding: 6px 8px; font-size: 13px; border: 1px solid #ccc; border-radius: 4px; }
-        .status-nodata { background: #f1f3f5; color: #868e96; }
+        /* Assigned item with no item_w row: no heat to show, so a solid gray with the item # stands out from empty pockets. */
+        .status-nodata { --bg: #dee2e6; background-color: #dee2e6 !important; color: #212529; font-weight: 600; cursor: copy; }
         #uploadDialog .file-warning { background: #fff9db; border-radius: 6px; padding: 10px 12px; font-size: 13px; margin: -8px 0 16px; overflow-wrap: anywhere; }
         /* Sign-in and upload progress or problems, in a box above the buttons so they can't be missed. */
         .upload-msg { margin: 0 0 14px; padding: 10px 12px; border-radius: 6px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
@@ -1852,14 +1853,15 @@
             const scale = document.createElement('div'); scale.className = 'legend-item heat-scale';
             const bar = document.createElement('span'); bar.className = 'heat-bar'; bar.setAttribute('aria-hidden', 'true');
             bar.style.background = `linear-gradient(90deg, ${[0, 0.25, 0.5, 0.75, 1].map(t => heatColor(t).bg).join(',')})`;
-            scale.append(`${metricInfo().label}${total ? ` · total ${qty(total)}` : ''}: 0`, bar, qty(maxP));
+            if (total) scale.append(`${metricInfo().label} · total ${qty(total)}: 0`, bar, qty(maxP));
+            else scale.append(`${metricInfo().label}: none in item_w yet`);
 
             const items = [
                 scale,
                 item(sw('', 'background:#e7f5ff;color:#1864ab;font-weight:bold', '0'), 'Assigned, zero demand'),
                 item(sw('', 'background:#fff'), 'Open (no item)')
             ];
-            if (counts.nodata) items.push(item(sw('status-nodata', '', '–'), `Assigned, no item_w data (${counts.nodata})`));
+            if (counts.nodata) items.push(item(sw('status-nodata', '', '#'), `Assigned, no item_w data: item # shown (${counts.nodata})`));
             if (counts.missing) items.push(item(sw('', 'background:#f8f9fa'), `Not in lc_f (${counts.missing})`));
             if (counts.merged) items.push(item(sw('swatch-merged'), `Merged pocket, divider removed (${counts.merged})`));
             if (counts.err) items.push(item(sw('swatch-error', '', '!'), `Layout error (${counts.err})`));
@@ -2079,7 +2081,7 @@
                             } else if (!assigned) {
                                 cls = 'status-open';
                             } else if (!stats) {
-                                cls = 'status-nodata'; content = '–'; counts.nodata++;
+                                cls = 'status-nodata'; content = escapeAttr(master.id); counts.nodata++;
                             } else if (picks > 0) {
                                 const c = heatColor(picks / maxP);
                                 cls = 'status-heat'; style = `background-color:${c.bg};color:${c.fg};--bg:${c.bg};`; content = cellNum(picks);
